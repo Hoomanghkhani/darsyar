@@ -1,5 +1,6 @@
 import {initSync,privateFile,queue,pages,connection} from './sync.js'
 import {toast} from './ui.js'
+import {protectedBook,readBook,restoreShelf} from './shelf.js'
 
 const openDB=()=>new Promise((resolve,reject)=>{
   const req=indexedDB.open('darsyar-v1',1)
@@ -31,7 +32,21 @@ export async function init(){
   db=await openDB()
   quality.lite=!!await transact('records','get','lite')
   Object.assign(state,await transact('records','get','state'))
-  if(pages)Object.assign(catalog,await transact('records','get','library'))
+  if(pages){
+    const isOwner=await transact('records','get','owner-key')
+    const local=await transact('records','get','bundle-count')
+    if(isOwner||local)Object.assign(catalog,await transact('records','get','library'))
+    try{
+      const {papers,keys,positions}=await json('exams/index.json')
+      if(!Array.isArray(papers)||!Array.isArray(keys)||!keys.length)throw Error()
+      Object.assign(catalog,{papers,keys,positions})
+      await transact('records','put','exams',{papers,keys,positions})
+    }catch{
+      Object.assign(catalog,await transact('records','get','exams'))
+    }
+    const unlocked=await restoreShelf(transact)
+    if(!isOwner&&!local)catalog.books=unlocked
+  }
   else {
     const [library,keys,positions]=await Promise.all([json('catalog.json'),json('keys.json'),json('positions.json')])
     Object.assign(catalog,library,{keys,positions})
@@ -81,6 +96,14 @@ export async function getBlob(id,key=false) {
   const name=(key?'key-':'')+id.slice(0,16)+'.pdf'
   const bundled=await transact('files','get','bundle/'+name)
   if(bundled&&(!connection.active||await transact('records','get','original-bundle')))return bundled
+  if(pages&&catalog.papers.some(p=>p.sha256===id)){
+    const response=await fetch('exams/'+name)
+    if(response.ok&&response.headers.get('content-type')?.includes('application/pdf'))return response.blob()
+    if(bundled)return bundled
+    if(!connection.active)throw Error('دفترچه دریافت نشد. دوباره تلاش کن.')
+  }
+  if(pages&&protectedBook(id)&&!connection.active&&!key)
+    return readBook(id,()=>toast('نسخهٔ اصلی در دسترس نبود. نسخهٔ سبک باز شد.'))
   if(connection.active){
     const target=(quality.lite?'lite-':'')+name
     if(quality.lite&&bundled)return bundled
@@ -103,7 +126,7 @@ export async function getBlob(id,key=false) {
       return bundled
     }
   }
-  if(pages)return privateFile(name)
+  if(pages)throw Error('برای مطالعه، رمز کتابخانه را وارد کن.')
   const r=await fetch('docs/'+name)
   if(!r.ok||r.headers.get('content-type')?.includes('html'))throw Error('برای باز کردن این فایل، نسخهٔ اصلی را از دستگاه وارد کنید.')
   return r.blob()

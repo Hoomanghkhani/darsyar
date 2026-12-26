@@ -1,3 +1,4 @@
+import {shelf,unlockShelf,lockShelf} from './shelf.js'
 import {connect,connection,disconnect,sync,pages,queue,saveLibrary} from './sync.js'
 let bundled=0
 import {$,$$,icon,fa,esc,norm,ib,option,go,toast,modal,confirmBox,date,download,fieldName} from './ui.js'
@@ -5,10 +6,7 @@ import {init,state,save,catalog,books,getBlob,addFiles,transact,paperTitle,quali
 import {openReader} from './reader.js'
 import {setup,runExam,history,report,expire,archiveList} from './exam.js'
 const root=$('#main')
-const tabs=[
-  ['home','house','خانه'],['library','library-big','کتابخانه'],['exam','clipboard-list','آزمون‌ساز'],
-  ['history','chart-no-axes-combined','کارنامه‌ها'],['notes','notebook-pen','یادداشت‌ها']
-]
+const tabs=[['library','book-open-text','درس‌خوان'],['exam','clipboard-list','شبیه‌ساز کنکور']]
 let cleanup,routeId=0,previous='home',libQuery='',libSubject='',libFilter='',limit=20
 const uniqueBooks=()=>books().sort((a,b)=>(state.reading[b.id]?.time||b.added||0)-(state.reading[a.id]?.time||a.added||0))
 const topics=[
@@ -80,49 +78,93 @@ function upload() {
   })
 }
 function libraryGate(){
-  root.innerHTML=`<div class="empty">${icon('lock-keyhole',34)}
-    <h2>دفترچه‌های کنکور</h2>
-    <p>برای دسترسی به سؤال‌ها و کلیدها، کتابخانه را متصل کن یا بستهٔ آفلاین را وارد کن.</p>
-    <button class="btn" id="activate">اتصال به کتابخانه</button></div>`
-  $('#activate').onclick=accessPanel
+  root.innerHTML=`<div class="empty">${icon('files',34)}
+    <h2>دریافت دفترچه‌ها کامل نشد</h2>
+    <p>برای آزمون نیازی به رمز نیست. اتصال به سایت را بررسی کن.</p>
+    <button class="btn" id="retry">تلاش دوباره</button></div>`
+  $('#retry').onclick=()=>location.reload()
 }
+const locked=()=>pages&&!catalog.books.length
 function home(){
-  const all=uniqueBooks()
-  const picks=[/۱ - زبان برنامه/,/سیستم‌عامل - فرشید/,/مبانی و تحلیل پیچیدگی/,/پایگاه داده‌ها - فرشید/].map(p=>all.find(b=>p.test(b.title))).filter(Boolean)
-  const show=[...new Set([...all.filter(b=>state.reading[b.id]||b.added),...picks,...all])].slice(0,4)
   const active=state.session
-  const locked=!catalog.keys.length&&!active
+  const recent=uniqueBooks().find(b=>state.reading[b.id]?.time)
+  const secure=locked()
+  const latest=catalog.keys.slice().sort((a,b)=>b.year-a.year).slice(0,2)
+  const years=latest.map(k=>`<a href="#exam/${k.field}/${k.year}">${esc(k.field==='ce'?'کامپیوتر':'فناوری اطلاعات')} ${fa(k.year)} ${icon('chevron-left',15)}</a>`).join('')
   root.innerHTML=`
-   ${pages&&!locked&&!connection.active&&!bundled?'<button class="library-access" id="activate">'+icon('lock-keyhole',18)+'<span>برای باز کردن منابع خصوصی، کتابخانه را متصل کن.</span><b>اتصال به کتابخانه</b></button>':''}
-   <section class="banner">
-    <div class="intro">
-      <div class="eyebrow">${icon('graduation-cap',22)}کنکور ارشد کامپیوتر و فناوری اطلاعات</div>
-      <h1>${active?'آزمونت در حال برگزاری است':'شبیه‌ساز کنکور ارشد'}</h1>
-      <p>${active?esc(active.title)+' · زمان آزمون در حال سپری شدن است.':locked?'با اتصال کتابخانه، ۳۳۹ کتاب و جزوه و ۳۹ آزمون واقعی کنکور را باز کن.':'با دفترچه‌های اصلی سال‌های گذشته، زمان‌بندی واقعی و کارنامهٔ تحلیلی تمرین کن.'}</p>
-      <div class="actions">
-      ${locked?`<button class="btn" id="activate">${icon('lock-keyhole',18)}اتصال به کتابخانه</button>
-      <button class="btn glass" id="startUpload">${icon('file-up',18)}افزودن PDF</button>`:`
-      <a class="btn" href="#${active?'session':'exam'}">${icon(active?'play':'clipboard-list')}${active?'ادامهٔ آزمون':'ساخت آزمون'}</a>
-      <a class="btn glass" href="#archive">${icon('files')}آرشیو سؤالات</a>`}
-      </div>
-    </div>
-    <img alt="" src="study.svg">
-   </section>
-   ${show.length?`<div class="section"><h2>${show.some(b=>state.reading[b.id])?'ادامهٔ مطالعه':'کتابخانهٔ من'}</h2>
-   <div class="actions">${addButton()}<a class="link" href="#library">مشاهدهٔ همه ${icon('layout-grid',17)}</a></div></div>
-   <div class="shelf">${show.map(bookCard).join('')}</div>`:`
-   <div class="section"><h2>شروع مطالعه</h2></div>
-   <div class="start-options">
-     <button class="panel" id="upload">${icon('book-open-text',29)}<h3>کتاب و جزوه</h3><p>PDF خودت را باز کن، روی صفحه خط بکش و یادداشت بگذار. فایل در همین مرورگر می‌ماند.</p></button>
-     <a class="panel" href="#exam">${icon('clipboard-list',29)}<h3>آزمون‌ساز</h3><p>با اتصال کتابخانه، دفترچهٔ کامل یا چند مبحث را انتخاب کن و زمان و ضریب‌ها را تنظیم کن.</p></a>
-     <a class="panel" href="#history">${icon('chart-no-axes-combined',29)}<h3>کارنامه‌های من</h3><p>درصد هر بخش را ببین و سؤال‌های غلط یا نزده را دوباره تمرین کن.</p></a>
-   </div>`}
-   ${catalog.keys.length?`<div class="section"><h2>آزمون‌های سال‌های اخیر</h2><a class="link" href="#archive">همهٔ آزمون‌ها ${icon('list',19)}</a></div>
-   ${archiveList(catalog.keys.slice().sort((a,b)=>b.year-a.year).slice(0,4))}`:''}`
-  if($('#startUpload'))$('#startUpload').onclick=upload
-  if($('#activate'))$('#activate').onclick=accessPanel
-  $('#upload').onclick=upload
-  bookActions(root)
+    <div class="welcome"><div>${icon('graduation-cap',21)} کنکور ارشد کامپیوتر و فناوری اطلاعات</div>
+    <h1>امروز از کجا شروع می‌کنی؟</h1></div>
+    <div class="destinations">
+      <section class="path study-path">
+        <a class="path-main" href="#library">
+          <div class="path-art"><img alt="" src="lesson.svg" width="340" height="210"><span>${icon(secure?'lock-keyhole':'book-open',16)}${secure?'ورود با رمز':'کتابخانهٔ من'}</span></div>
+          <div class="path-copy">
+            <h2>درس‌خوان</h2>
+            <p>۳۳۹ کتاب و جزوه در ۱۳ درس. متن را هایلایت کن، یادداشت بگذار و از آخرین صفحه ادامه بده.</p>
+            <b>${secure?'ورود به درس‌خوان':'رفتن به کتابخانه'} ${icon('chevron-left',18)}</b>
+          </div>
+        </a>
+        <div class="path-foot">${recent?`<a class="resume" href="#read/${recent.id}">${icon('bookmark',16)}<span>ادامهٔ ${esc(recent.title)}</span>${icon('chevron-left',15)}</a>`:
+          `<button id="upload">${icon('file-up',16)}PDF خودم</button><a href="#notes">${icon('notebook-pen',16)}یادداشت‌ها</a>`}</div>
+      </section>
+      <section class="path exam-path">
+        <a class="path-main" href="#${active?'session':'exam'}">
+          <div class="path-art"><img alt="" src="mock.svg" width="340" height="210"><span>${icon(active?'timer':'clipboard-list',16)}${active?'در حال برگزاری':'عمومی و رایگان'}</span></div>
+          <div class="path-copy">
+            <h2>شبیه‌ساز کنکور</h2>
+            <p>${active?esc(active.title)+' · زمان هنوز در حال سپری شدن است. پاسخ‌های ثبت‌شده‌ات را ادامه بده.':'۳۹ آزمون با سؤال‌های واقعی کنکور. با زمان‌سنج و نمرهٔ منفی امتحان بده و کارنامه بگیر.'}</p>
+            <b>${active?'ادامهٔ آزمون':'انتخاب آزمون'} ${icon('chevron-left',18)}</b>
+          </div>
+        </a>
+        <div class="path-foot">${active||!years?'<a href="#archive">آرشیو آزمون‌ها</a><a href="#history">کارنامه‌ها</a>':years}</div>
+      </section>
+    </div>`
+  if($('#upload'))$('#upload').onclick=upload
+}
+function subnav(route){
+  const study=['library','notes'].includes(route)
+  const links=study?[['library','library-big','کتابخانه'],['notes','notebook-pen','یادداشت‌ها']]:
+    [['exam','clipboard-list','ساخت آزمون'],['archive','files','دفترچه‌ها'],['history','chart-no-axes-combined','کارنامه‌ها']]
+  return `<nav class="subnav ${study?'study-sub':'exam-sub'}" aria-label="${study?'درس‌خوان':'شبیه‌ساز کنکور'}">
+    ${links.map(([k,n,t])=>`<a href="#${k}" ${k===route||route==='report'&&k==='history'?'aria-current="page"':''}>${icon(n,17)}${t}</a>`).join('')}
+    ${study&&shelf.unlocked?'<button id="lockShelf">'+icon('lock-keyhole',17)+'قفل کتابخانه</button>':''}
+    </nav>`
+}
+function signIn(){
+  root.innerHTML=`<section class="sign-in panel">
+    <img alt="" src="lesson.svg" width="270" height="167">
+    <h1>ورود به درس‌خوان</h1>
+    <p>برای دسترسی به کتاب‌ها و جزوه‌ها رمز کتابخانه را وارد کن.</p>
+    <form id="openShelf">
+      <label for="libraryPassword">رمز کتابخانه</label>
+      <input id="libraryPassword" type="password" dir="ltr" autocomplete="current-password" maxlength="160" required>
+      <label class="remember"><input id="remember" type="checkbox">این دستگاه را به خاطر بسپار</label>
+      <div role="alert" id="passError"></div>
+      <button class="btn" type="submit">ورود به کتابخانه ${icon('chevron-left',18)}</button>
+    </form>
+    <button class="link" id="ownPDF">${icon('file-up',17)}مطالعهٔ PDF شخصی</button>
+    ${books().length?'<button class="link" id="localOnly">فایل‌های این دستگاه</button>':''}
+    </section>`
+  const form=$('#openShelf'),input=$('#libraryPassword'),error=$('#passError')
+  $('#ownPDF').onclick=upload
+  if($('#localOnly'))$('#localOnly').onclick=()=>{libFilter='added';library()}
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    const submit=$('button[type=submit]',form)
+    const previousLabel=submit.innerHTML
+    submit.disabled=true
+    submit.textContent='در حال باز کردن…'
+    error.textContent=''
+    try{
+      catalog.books=await unlockShelf(input.value,$('#remember').checked)
+      input.value=''
+      libSubject=libQuery=libFilter=''
+      if(root.contains(form))render()
+    }catch(err){
+      error.textContent=err.name==='TypeError'?'دریافت کتابخانه ممکن نشد. اتصال را بررسی کن.':err.message
+      input.select()
+    }finally{submit.innerHTML=previousLabel;submit.disabled=false}
+  }
 }
 function paintShelf(){
   const all=uniqueBooks().filter(b=>(!libSubject||b.subject===libSubject)&&norm(b.path||b.title).includes(norm(libQuery))&&
@@ -140,6 +182,14 @@ function library(){
     <select id="filter" aria-label="وضعیت">${[['','همهٔ منابع'],['favorites','منتخب‌ها'],['reading','مطالعه‌شده'],['added','واردشده‌ها']].map(([k,v])=>option(k,v,k===libFilter)).join('')}</select>
    </div><div class="shelf" id="shelf"></div><button id="more" class="btn outline center">نمایش بیشتر</button>`
   $('#upload').onclick=upload
+  if(locked()){
+    $('.toolbar').insertAdjacentHTML('beforebegin','<button class="library-access" id="unlock">ورود با رمز کتابخانه</button>')
+    $('#unlock').onclick=()=>{libFilter='';render()}
+  }else if(shelf.unlocked&&!connection.active&&!bundled){
+    $('.toolbar').insertAdjacentHTML('afterend','<label class="quality-choice"><input type="checkbox" id="originals">کیفیت اصلی از Cloudflare</label>')
+    $('#originals').checked=shelf.originals
+    $('#originals').onchange=e=>shelf.originals=e.target.checked
+  }
   $('#more').onclick=()=>{limit+=24;paintShelf()}
   $('#query').oninput=e=>{libQuery=e.target.value;limit=20;paintShelf()}
   $('#subject').onchange=e=>{libSubject=e.target.value;limit=20;paintShelf()}
@@ -168,6 +218,13 @@ function notes(){
 }
 async function read(id,page,key=false){
   if(!key&&id.startsWith('key-')){id=id.slice(4);key=true}
+  if(locked()&&!catalog.papers.some(p=>p.sha256===id)&&!state.added[id]){
+    document.body.classList.remove('full')
+    root.className='wrap content'
+    signIn()
+    root.insertAdjacentHTML('beforeend','<a class="link" href="#library">بازگشت به درس‌خوان</a>')
+    return
+  }
   const book=books().find(b=>b.id===id)||catalog.papers.filter(p=>p.sha256===id).map(p=>({title:fa(paperTitle(p)),id,format:'pdf'}))[0]
   if(!book)throw Error('فایل را دوباره از دستگاه وارد کنید.')
   const startRoute=routeId
@@ -191,20 +248,20 @@ function statusLabel(){
   const header=$('#access')
   if(header){
     header.classList.toggle('linked',connection.active)
-    header.title=connection.active?connection.status:'اتصال به کتابخانه'
+    header.title=connection.active?connection.status:'همگام‌سازی شخصی'
     header.setAttribute('aria-label',header.title)
-    header.innerHTML=icon(connection.active?'cloud-download':'lock-keyhole',19)
+    header.innerHTML=icon('cloud-download',19)
   }
 }
 function accessPanel(){
-  const d=modal('کتابخانهٔ خصوصی',`
+  const d=modal('همگام‌سازی شخصی',`
     <div class="access-state"><b>وضعیت اتصال</b><span id="syncStatus" role="status"></span></div>
     ${connection.active?`
     <p>یادداشت‌ها، خط‌کشی‌ها، نشانک‌ها و پیشرفت منابع آرشیو، منتخب‌ها و کارنامه‌ها با حساب خصوصی شما همگام می‌شوند. فایل‌های شخصی و آزمون فعال روی دستگاه می‌مانند.</p>
     <label class="inline"><input id="lite" type="checkbox" ${quality.lite?'checked':''}> نسخهٔ سبک برای اینترنت کند</label>
     <p class="hint">در حالت عادی PDF اصلی باز می‌شود. در نسخهٔ سبک ممکن است رنگ و جست‌وجوی متن در دسترس نباشد.</p>
     <div class="actions"><button id="now" class="btn">${icon('refresh-cw',17)}همگام‌سازی</button><button id="disconnect" class="btn outline">قطع اتصال</button></div>`:`
-    <p>برای باز کردن PDFهای اصلی کتاب‌ها و دفترچه‌های کنکور، فایل <bdi>darsyar-access.json</bdi> را روی دستگاه مورداعتماد انتخاب کن. مرورگر اتصال را به خاطر می‌سپارد.</p>
+    <p>برای همگام‌سازی در حساب مالک، فایل <bdi>darsyar-access.json</bdi> را روی دستگاه مورداعتماد انتخاب کن. مرورگر اتصال را به خاطر می‌سپارد.</p>
     <p class="hint">با اتصال، یادداشت و پیشرفت منابع آرشیو، منتخب‌ها و کارنامه‌ها با فضای خصوصی Cloudflare همگام می‌شوند. فایل‌های شخصی و آزمون فعال روی دستگاه می‌مانند.</p>
     <label class="picker btn">${icon('lock-keyhole')}انتخاب فایل اتصال<input type="file" id="accessFile" accept=".json"></label>`}
     <p class="hint" id="accessMessage" role="status"></p>
@@ -224,6 +281,10 @@ function accessPanel(){
     }
     $('#disconnect').onclick=()=>confirmBox('قطع اتصال','کلید از این مرورگر حذف می‌شود. یادداشت‌ها و کارنامه‌های ذخیره‌شده روی دستگاه و سرور می‌مانند.','قطع اتصال',async()=>{
       await disconnect()
+      if(pages&&!bundled){
+        await transact('records','delete','library')
+        if(!shelf.unlocked)catalog.books=[]
+      }
       render()
     })
   }else{
@@ -254,7 +315,7 @@ function accessPanel(){
     try {
       const {importBundle,readBundleCatalog}=await import('./bundle.js')
       const index=await readBundleCatalog(file)
-      if(!index&&!catalog.keys.length)throw Error('این بسته فهرست کتابخانه ندارد.')
+      if(!index&&!catalog.books.length)throw Error('این بسته فهرست کتابخانه ندارد.')
       const count=await importBundle(file,index||catalog,(name,blob)=>transact('files','put','bundle/'+name,blob),n=>{hint.textContent=fa(n)+' فایل وارد شد'})
       if(index)await saveLibrary(index)
       await transact('records','put','original-bundle',file.size>512*1024**2)
@@ -316,13 +377,19 @@ async function render(){
   const [route='home',a,b]=(location.hash.slice(1)||'home').split('/')
   if(!['read','session'].includes(route))previous=location.hash.slice(1)||'home'
   const full=['read','session'].includes(route)
-  const tab=({archive:'exam',report:'history'})[route]||route
+  const tab=({archive:'exam',report:'exam',history:'exam',notes:'library'})[route]||route
   document.body.classList.toggle('full',full)
   $('#header').innerHTML=full?'':`<div class="wrap head">
    <a class="logo" href="#home"><img src="logo.svg" width="43" height="43" alt="">درس‌یار</a>
-   <nav>${tabs.map(([id,n,t])=>`<a href="#${id}" ${tab===id?'aria-current="page"':''}>${icon(n,19)}${t}</a>`).join('')}</nav>
+   <nav aria-label="بخش‌های اصلی">${tabs.map(([id,n,t])=>`<a href="#${id}" ${tab===id?'aria-current="page"':''}>${icon(n,19)}${t}</a>`).join('')}</nav>
    <div class="utilities"><span>${icon('calendar-days',18)}${date(Date.now(),true)}</span>${ib('lock-keyhole','اتصال به کتابخانه','id="access"')}${ib('settings','پشتیبان و تنظیمات','id="settings"')}</div>
-  </div>`
+  </div>${['exam','library'].includes(tab)?subnav(route):''}`
+  if($('#lockShelf'))$('#lockShelf').onclick=async()=>{
+    await lockShelf()
+    if(!connection.active&&!bundled)catalog.books=[]
+    libQuery=libFilter=libSubject=''
+    go('library')
+  }
   if(!full){$('#settings').onclick=settings;$('#access').onclick=accessPanel;statusLabel()}
   root.className=full?'':'wrap content'
   root.innerHTML='<div class="loading">در حال بارگذاری…</div>'
@@ -331,7 +398,7 @@ async function render(){
     let done
     if(!catalog.keys.length&&(route==='archive'||(route==='exam'&&!state.session)))return libraryGate()
     switch(route){
-      case 'library':library();break
+      case 'library':if(locked()&&!(libFilter==='added'&&books().length))signIn();else library();break
       case 'notes':notes();break
       case 'archive':archive();break
       case 'exam':setup(root,a,b);break

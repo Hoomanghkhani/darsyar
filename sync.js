@@ -5,7 +5,7 @@ import {toast} from './ui.js'
 let state,store,library,access='',base=snapshot(),timer,running,retry=false,generation=0
 let known=new Set()
 export const connection={active:false,status:'محلی',last:0}
-export const pages=location.hostname.endsWith('.github.io')
+export const pages=location.hostname.endsWith('.github.io')||document.documentElement.hasAttribute('data-published')
 const update=status=>{
   connection.active=!!access
   connection.status=status
