@@ -1,0 +1,19 @@
+name: Check public backend health
+on: workflow_dispatch
+permissions: {}
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify D1 and private routes without credentials
+        env:
+          API: https://darsyar-konkoor406.hooman-ghkhani.workers.dev
+        run: |
+          set -eu
+          curl --retry 2 --max-time 10 --fail-with-body --silent --show-error "$API/health" | jq -e '.ok and .d1 == "ready"'
+          for path in state library; do
+            status=$(curl --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' "$API/v1/$path")
+            echo "$path $status"
+            test "$status" = 401
+          done
