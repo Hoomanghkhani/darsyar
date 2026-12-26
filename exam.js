@@ -1,5 +1,5 @@
 import {$,$$,icon,fa,latin,esc,ib,option,go,toast,modal,confirmBox,date,fieldName} from './ui.js'
-import {state,save,catalog,loadPdf,getBlob} from './data.js'
+import {state,save,catalog,loadPdf} from './data.js'
 import {groupsFor,question,score,grade,sample,parseKey} from './scoring.js'
 const examKey=(field,year)=>catalog.keys.find(k=>k.field===field&&k.year===Number(year))
 const title=k=>fieldName(k.field)+' '+fa(k.year)
@@ -19,24 +19,45 @@ export function archiveList(keys){
    <a class="btn light" href="#exam/${k.field}/${k.year}">انتخاب آزمون</a></div>`).join('')}</div>`:'<div class="empty">آزمونی پیدا نشد.</div>'
 }
 let preparing=false
+// Parsed PDF handles are transient. Keep them out of the saved exam and the sync payload.
+const prepared=new WeakMap()
+function closePdfs(pdfs){
+  for(const pdf of pdfs.values())pdf.then(doc=>doc.destroy()).catch(()=>{})
+  pdfs.clear()
+}
 async function launch(config){
   if(preparing||state.session)return
   preparing=true
   const page=location.hash
-  const btn=$('#design [type=submit]')
+  const btn=$('#design [type=submit]')||$('#reviewwrong')
+  const label=btn?.innerHTML
+  const review=$('.review')
+  const pdfs=new Map()
   if(btn){btn.disabled=true;btn.textContent='دریافت دفترچه…'}
+  review?.setAttribute('aria-busy','true')
+  let ready=false
   try{
     const sources=new Set(config.items.map(x=>x.source))
-    for(const id of sources)await getBlob(id)
+    for(const id of sources){
+      if(btn&&sources.size>1)btn.textContent='آماده‌سازی دفترچهٔ '+fa(pdfs.size+1)+' از '+fa(sources.size)
+      const pdf=loadPdf(id)
+      pdfs.set(id,pdf)
+      await pdf
+      if(page!==location.hash||state.session){closePdfs(pdfs);return}
+    }
+    ready=true
   }catch{
+    closePdfs(pdfs)
     if(page===location.hash)window.dispatchEvent(new Event('access-needed'))
     return
   }finally{
     preparing=false
-    if(btn){btn.disabled=false;btn.innerHTML=icon('play',18)+'شروع آزمون'}
+    if(!ready)review?.removeAttribute('aria-busy')
+    if(btn){btn.disabled=false;btn.innerHTML=label}
   }
-  if(page!==location.hash||state.session)return
-  state.session={...config,id:crypto.randomUUID(),index:0,answers:{},flags:{},start:Date.now(),end:Date.now()+config.minutes*60000}
+  const start=Date.now()
+  state.session={...config,id:crypto.randomUUID(),index:0,answers:{},flags:{},start,end:start+config.minutes*60000}
+  prepared.set(state.session,pdfs)
   save()
   go('session')
 }
@@ -163,62 +184,119 @@ export function setup(root,field='ce',year){
   form()
 }
 
-// A PDF page may contain several questions or the passage for the next page.
-// Keep page navigation independent so the student can inspect both.
+// Coordinates refer to the layout of the scanned page, keyed by global question number.
+// An older catalog may not include them. Keep the full booklet available for context.
+function boundsFor(item){
+  if(item.missing)return null
+  const box=catalog.positions?.[item.source.slice(0,16)]?.[item.n]
+  if(!Array.isArray(box)||box.length!==2)return null
+  const [top,bottom]=box
+  return Number.isFinite(top)&&Number.isFinite(bottom)&&top>=0&&top<bottom&&bottom<=1?box:null
+}
+
 function viewer(host,attempt){
-  const pdfs=new Map()
-  let disposed=false,run=0,zoom=1,task,original,current,file
+  const pdfs=prepared.get(attempt)||new Map()
+  prepared.delete(attempt)
+  let disposed=false,run=0,zoom=1,task,original,current,file,box,focused=false
+  let rendered=null
   host.innerHTML=`<div class="pagebar">
-   <button id="backpage">صفحهٔ قبل</button><span id="pagenum"></span><button id="nextpage">صفحهٔ بعد</button>
+   <button id="backpage" aria-label="صفحهٔ قبل" title="صفحهٔ قبل">${icon('chevron-right',17)}<span>صفحهٔ قبل</span></button>
+   <span id="pagenum" aria-live="polite"></span>
+   <button id="nextpage" aria-label="صفحهٔ بعد" title="صفحهٔ بعد"><span>صفحهٔ بعد</span>${icon('chevron-left',17)}</button>
+   <button id="viewMode" hidden></button>
    <div class="actions">${ib('zoom-out','کوچک‌تر','id="out"')}${ib('zoom-in','بزرگ‌تر','id="in"')}${ib('maximize','اندازهٔ اصلی','id="fit"')}</div>
   </div><div class="paper"></div>`
-  const paper=$('.paper',host)
-  const size=()=>{const canvas=$('canvas',paper);if(canvas)canvas.style.width=zoom*100+'%'}
+  const paper=$('.paper',host),mode=$('#viewMode',host)
+  const size=()=>{
+    const canvas=$('canvas',paper)
+    if(!canvas||!rendered||!paper.clientWidth)return
+    const src=rendered.canvas
+    const first=focused?Math.floor(box[0]*src.height):0
+    const end=focused?Math.ceil(box[1]*src.height):src.height
+    const height=end-first
+    // Draw from the high-resolution original on every zoom, never from a prior crop.
+    const width=Math.min(src.width,Math.ceil(paper.clientWidth*zoom*devicePixelRatio))
+    canvas.style.width=zoom*100+'%'
+    if(canvas.width===width)return
+    canvas.width=width
+    canvas.height=Math.max(1,Math.round(width*height/src.width))
+    const ctx=canvas.getContext('2d')
+    ctx.imageSmoothingQuality='high'
+    ctx.drawImage(src,0,first,src.width,height,0,0,width,canvas.height)
+  }
+  const resize=new ResizeObserver(size)
+  resize.observe(paper)
   $('#in',host).onclick=()=>{zoom=Math.min(3,zoom+.25);size()}
   $('#out',host).onclick=()=>{zoom=Math.max(.5,zoom-.25);size()}
   $('#fit',host).onclick=()=>{zoom=1;size()}
-  $('#backpage',host).onclick=()=>draw(current-1)
-  $('#nextpage',host).onclick=()=>draw(current+1)
-  async function draw(page,missing=false) {
+  paper.ondblclick=e=>{
+    if(e.target.tagName!=='CANVAS')return
+    const canvas=e.target,rect=canvas.getBoundingClientRect()
+    const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height
+    zoom=zoom===1?2:1
+    size()
+    const next=canvas.getBoundingClientRect()
+    paper.scrollLeft+=next.left+x*next.width-e.clientX
+    paper.scrollTop+=next.top+y*next.height-e.clientY
+  }
+  $('#backpage',host).onclick=()=>draw(current-1,false)
+  $('#nextpage',host).onclick=()=>draw(current+1,false)
+  mode.onclick=()=>draw(original.page,!focused,original.missing)
+
+  async function draw(page,focus,missing=false) {
     const id=++run
     task?.cancel()
     task=null
     current=page
+    focused=!!(focus&&box&&current===original.page)
+    paper.classList.toggle('focused',focused)
+    mode.hidden=!box&&current===original.page
+    mode.textContent=focused?'صفحهٔ کامل':box?'فقط سؤال':'صفحهٔ سؤال'
+    mode.title=focused?'نمایش کل صفحهٔ دفترچه':'بازگشت به سؤال '+fa(original.printed)
     const splitAt=examKey(attempt.field,original.year)?.secondAt
     const splitPage=splitAt&&attempt.split&&!attempt.finished?file.starts.indexOf(splitAt)+1:0
     const first=splitPage&&original.stage===1?splitPage:1
     const last=splitPage&&original.stage===0?splitPage-1:file.starts.findLastIndex(n=>n>0)+1
     $('#backpage',host).disabled=page<=first
-    $('#nextpage',host).disabled=page===last
+    $('#nextpage',host).disabled=page>=last
     $('#pagenum',host).textContent=fa(page)+' از '+fa(last)
-    paper.innerHTML='<div class="loading">در حال نمایش صفحه…</div>'
     if(missing){paper.innerHTML='<div class="empty">این سؤال در نسخهٔ موجود نیست و نمره ندارد.</div>';return}
     const source=file.sha256
     try {
-      if(!pdfs.has(source))pdfs.set(source,loadPdf(source))
-      const pdf=await pdfs.get(source)
-      if(disposed||id!==run)return
-      const pg=await pdf.getPage(page)
-      if(disposed||id!==run)return
+      // Adjacent questions on the same scan share a single rendered page.
+      if(rendered?.source!==source||rendered.page!==page){
+        rendered=null
+        paper.innerHTML='<div class="loading">در حال نمایش صفحه…</div>'
+        if(!pdfs.has(source))pdfs.set(source,loadPdf(source))
+        const pdf=await pdfs.get(source)
+        if(disposed||id!==run)return
+        const pg=await pdf.getPage(page)
+        if(disposed||id!==run)return
+        const canvas=document.createElement('canvas')
+        const viewport=pg.getViewport({scale:1850/pg.getViewport({scale:1}).width})
+        canvas.width=Math.ceil(viewport.width)
+        canvas.height=Math.ceil(viewport.height)
+        task=pg.render({canvasContext:canvas.getContext('2d'),viewport})
+        await task.promise
+        if(disposed||id!==run)return
+        task=null
+        rendered={source,page,canvas}
+        pg.cleanup()
+      }
       const canvas=document.createElement('canvas')
-      const viewport=pg.getViewport({scale:1650/pg.getViewport({scale:1}).width})
-      canvas.width=viewport.width
-      canvas.height=viewport.height
-      canvas.setAttribute('aria-label','صفحهٔ '+fa(page)+' دفترچه')
-      task=pg.render({canvasContext:canvas.getContext('2d'),viewport})
-      await task.promise
-      if(disposed||id!==run)return
-      task=null
+      canvas.width=0
+      canvas.setAttribute('aria-label',focused?'سؤال '+fa(original.printed)+' دفترچهٔ '+fa(original.year):'صفحهٔ '+fa(page)+' دفترچه')
       paper.replaceChildren(canvas)
       size()
       paper.scrollTop=0
       paper.scrollLeft=0
-      pg.cleanup()
     } catch(e) {
       if(id===run&&!disposed) {
+        pdfs.get(source)?.then(doc=>doc.destroy()).catch(()=>{})
         pdfs.delete(source)
+        rendered=null
         paper.innerHTML='<div class="empty">بارگذاری صفحه انجام نشد.<button class="btn">تلاش مجدد</button></div>'
-        $('button',paper).onclick=()=>draw(page)
+        $('button',paper).onclick=()=>draw(page,focus)
         console.error(e)
       }
     }
@@ -226,13 +304,29 @@ function viewer(host,attempt){
   return {
     select(item){
       if(original===item)return
-      const same=original?.page===item.page&&original?.source===item.source&&!item.missing&&!original.missing
+      const keepPage=!box&&!original?.missing&&!item.missing&&original?.source===item.source&&
+        current===item.page&&original.page===item.page&&rendered
       original=item
+      box=boundsFor(item)
+      if(!box&&keepPage)return
       file=examKey(attempt.field,item.year)?.files.find(f=>f.sha256===item.source)
-      if(!file){paper.textContent='دفترچه یافت نشد';return}
-      if(!same||current!==item.page)draw(item.page,item.missing)
+      if(!file){
+        run++
+        task?.cancel()
+        $('.pagebar',host).hidden=true
+        paper.textContent='دفترچه یافت نشد'
+        return
+      }
+      $('.pagebar',host).hidden=false
+      draw(item.page,true,item.missing)
     },
-    close(){disposed=true;task?.cancel();for(const pdf of pdfs.values())pdf.then(doc=>doc.destroy()).catch(()=>{})}
+    close(){
+      disposed=true
+      resize.disconnect()
+      task?.cancel()
+      rendered=null
+      closePdfs(pdfs)
+    }
   }
 }
 function questionLabel(item) {

@@ -44,13 +44,18 @@
 .timer.urgent{background:#ffeaec;color:var(--red)}
 .playarea,.review{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,31%,440px);gap:16px;width:100%;max-width:1700px;margin:auto;overflow:hidden;padding:15px;flex:1}
 .viewer,.answers{display:flex;flex-direction:column;min-height:0;min-width:0}
-.viewer{background:#dbe4e9;border-radius:15px;overflow:hidden;border:1px solid var(--edge)}
-.pagebar{justify-content:center;background:white;gap:16px;border-bottom:1px solid var(--edge);font-size:.91rem;font-weight:600;padding:5px 16px}
+.viewer{background:#dbe4e9;border-radius:15px;overflow:hidden;border:1px solid var(--edge);container-type:inline-size}
+.pagebar{justify-content:center;background:white;gap:12px;border-bottom:1px solid var(--edge);font-size:.91rem;font-weight:600;padding:5px 16px;flex-shrink:0;white-space:nowrap}
 .pagebar .actions{margin-right:auto;gap:3px}
 .pagebar .iconbtn{width:35px}
 .pagebar button{color:var(--accent)}
+.pagebar>button{display:inline-flex;align-items:center;justify-content:center;min-height:32px;min-width:28px;gap:4px;border-radius:8px}
+.pagebar>button:hover:enabled{background:var(--mint)}
+.pagebar #viewMode{background:var(--mint);color:var(--deep);padding:4px 12px;font-weight:700}
+.pagebar #viewMode:hover{background:#cfefe7}
 .paper{flex:1;overflow:auto;scrollbar-color:#9cabb6 #e7edf1;overscroll-behavior:contain}
-.paper canvas{display:block;margin:auto}
+.paper.focused{display:flex;background:white}
+.paper canvas{display:block;flex:none;margin:auto}
 .answers{padding:16px 19px}
 .sheethead,.navques{justify-content:space-between;gap:5px}
 #selection{padding-bottom:18px;margin-bottom:15px;border-bottom:1px solid var(--edge)}
@@ -80,6 +85,9 @@ th{background:#eff4f7;color:#41596b}
 td,th{padding:9px;border-bottom:1px solid var(--edge)}
 td:first-child,th:first-child{text-align:right}
 .review{max-width:none;grid-template-columns:340px minmax(0,1fr);height:80vh;padding:0}
+.review[aria-busy=true]{pointer-events:none}
+.review[aria-busy=true] .paper canvas{display:none}
+.review[aria-busy=true] .paper::before{content:'در حال آماده‌سازی تمرین…';display:block;text-align:center;padding:24px;margin:auto}
 #results{overflow:auto;padding:8px}
 .result{display:grid;width:100%;text-align:right;grid-template-columns:1fr auto;gap:3px 8px;padding:13px;font-size:.9rem;border-radius:10px}
 .result[aria-current=true]{background:var(--mint)}
@@ -123,4 +131,16 @@ td:first-child,th:first-child{text-align:right}
  .section:has(#reviewfilter){flex-wrap:wrap}.section #reviewfilter{font-size:.9rem}
  .section .actions:has(#reviewfilter){flex-wrap:wrap}
  .fields{gap:9px}.modes button{font-size:.84rem}
+}
+@container (max-width:530px){
+ .pagebar{gap:6px;padding:4px 8px;font-size:.88rem}
+ .pagebar>button span{display:none}
+ .pagebar .actions{gap:0}
+ .pagebar .iconbtn{width:32px}
+ .pagebar #viewMode{padding-inline:9px}
+}
+@container (max-width:340px){
+ .pagebar{gap:3px;padding-inline:5px;font-size:.82rem}
+ .pagebar .iconbtn{width:29px}
+ .pagebar #viewMode{padding-inline:6px}
 }

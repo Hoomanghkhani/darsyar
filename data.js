@@ -18,7 +18,7 @@ export function transact(store,op,key,value) {
   })
 }
 export const state={reading:{},favorites:[],added:{},history:[],session:null}
-export const catalog={books:[],papers:[],keys:[]}
+export const catalog={books:[],papers:[],keys:[],positions:{}}
 export const json=async path=>{
   const response=await fetch(path)
   if(!response.ok)throw Error('فایل داده در دسترس نیست')
@@ -29,11 +29,12 @@ export const json=async path=>{
 const checkpoint='darsyar-v1:pending-exam'
 export async function init(){
   db=await openDB()
+  quality.lite=!!await transact('records','get','lite')
   Object.assign(state,await transact('records','get','state'))
   if(pages)Object.assign(catalog,await transact('records','get','library'))
   else {
-    const [library,keys]=await Promise.all([json('catalog.json'),json('keys.json')])
-    Object.assign(catalog,library,{keys})
+    const [library,keys,positions]=await Promise.all([json('catalog.json'),json('keys.json'),json('positions.json')])
+    Object.assign(catalog,library,{keys,positions})
   }
   try {
     const pending=JSON.parse(localStorage.getItem(checkpoint))
@@ -63,6 +64,14 @@ export function save(finished){
   })
 }
 export const sha=async file=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')
+const recent=new Map()
+export const quality={lite:false}
+export async function setLite(value){
+  await transact('records','put','lite',value)
+  quality.lite=value
+  recent.clear()
+}
+window.addEventListener('connection-change',()=>{if(!connection.active)recent.clear()})
 export async function getBlob(id,key=false) {
   if(!/^[a-f0-9]{64}$/.test(id))throw Error('شناسهٔ فایل نامعتبر است')
   if(!key && state.added[id]){
@@ -71,8 +80,30 @@ export async function getBlob(id,key=false) {
   }
   const name=(key?'key-':'')+id.slice(0,16)+'.pdf'
   const bundled=await transact('files','get','bundle/'+name)
-  if(bundled)return bundled
-  if(pages||connection.active)return privateFile(name)
+  if(bundled&&(!connection.active||await transact('records','get','original-bundle')))return bundled
+  if(connection.active){
+    const target=(quality.lite?'lite-':'')+name
+    if(quality.lite&&bundled)return bundled
+    if(recent.has(target)){
+      const blob=recent.get(target)
+      recent.delete(target)
+      recent.set(target,blob)
+      return blob
+    }
+    try{
+      const blob=await privateFile(target)
+      if(!key&&!quality.lite&&(await sha(blob))!==id)throw Error('محتوای فایل با نسخهٔ اصلی تطابق ندارد.')
+      while(recent.size&&[...recent.values()].reduce((sum,f)=>sum+f.size,0)+blob.size>100*1024**2)
+        recent.delete(recent.keys().next().value)
+      recent.set(target,blob)
+      return blob
+    }catch(error){
+      if(!bundled)throw error
+      toast('نسخهٔ ذخیره‌شده در مرورگر باز شد.')
+      return bundled
+    }
+  }
+  if(pages)return privateFile(name)
   const r=await fetch('docs/'+name)
   if(!r.ok||r.headers.get('content-type')?.includes('html'))throw Error('برای باز کردن این فایل، نسخهٔ اصلی را از دستگاه وارد کنید.')
   return r.blob()

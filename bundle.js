@@ -1,14 +1,15 @@
 import {inflateSync} from './vendor/fflate.js'
 
-// The repository currently has 425 PDFs, 143 MiB in total, the largest 11 MiB.
-const MiB=1024**2, maxEntry=32*MiB, maxTotal=256*MiB
+// Support the compact repository archive and the owner’s ZIP of original PDFs.
+const MiB=1024**2, maxEntry=64*MiB, maxTotal=2048*MiB
 const decoder=new TextDecoder('utf-8',{ignoreBOM:true})
 const pdfPath=/^(?:[\w][\w.-]{0,254}\/)?platform\/dist\/docs\/((?:key-)?[a-f0-9]{16}\.pdf)$/
-const catalogPath=/^(?:[\w][\w.-]{0,254}\/)?platform\/dist\/(catalog\.json|keys\.json)$/
-// Pin the exact private release bytes. Refresh both hashes when publishing new data.
+const catalogPath=/^(?:[\w][\w.-]{0,254}\/)?platform\/dist\/(catalog\.json|keys\.json|positions\.json)$/
+// Pin the exact private release bytes. Refresh the hashes when publishing new data.
 const hashes={
   'catalog.json':'89f08f1b34e051d9dd3e3ea8d95586624056c6a5400253c481e734242063c7af',
-  'keys.json':'20cfcfdcf5117cc21cbf9e396926bc09fe10acb694823435b305e5783a841d23'
+  'keys.json':'0d5c68075d0dfe2e211c2afce048f174272adb4509d868b4d91766911825a7a6',
+  'positions.json':'4a301ea8c7d4a093127768dc19ad22feb626a970f5dbf98e90437ea829a171a1'
 }
 const invalid=()=>Error('فایل ZIP ناقص یا نامعتبر است. نسخهٔ اصلی مخزن را دوباره دانلود کنید.')
 const limit=()=>Error('حجم یا تعداد فایل‌ها بیش از حد مجاز است.')
@@ -21,7 +22,7 @@ async function read(file,offset,size){
 
 // Only inspect the ZIP32 directory. Unrelated repository entries are never inflated.
 async function directory(file,select){
-  if(file.size>384*MiB)throw limit()
+  if(file.size>maxTotal)throw limit()
   const len=Math.min(file.size,22+65535)
   const tail=await read(file,file.size-len,len)
   let end=len-22
@@ -89,7 +90,7 @@ async function extract(file,entry,end){
 export async function readBundleCatalog(file){
   const {entries,start}=await directory(file,path=>catalogPath.exec(path)?.[1])
   if(!entries.length)return null
-  if(entries.length!==2)throw invalid()
+  if(!entries.some(e=>e.name==='catalog.json')||!entries.some(e=>e.name==='keys.json'))throw invalid()
   const checked={}
   for(const [i,entry] of entries.entries()){
     if(entry.bytes>MiB||entry.packed>MiB)throw limit()
@@ -101,7 +102,8 @@ export async function readBundleCatalog(file){
   }
   const catalog=JSON.parse(decoder.decode(checked['catalog.json']))
   const keys=JSON.parse(decoder.decode(checked['keys.json']))
-  return {...catalog,keys}
+  const positions=checked['positions.json']?JSON.parse(decoder.decode(checked['positions.json'])):{}
+  return {...catalog,keys,positions}
 }
 
 export async function importBundle(file,catalog,store,onProgress){
@@ -116,10 +118,17 @@ export async function importBundle(file,catalog,store,onProgress){
     return allowed.has(name)&&name
   })
   if(!entries.length)throw Error('دفترچه یا کتاب شناخته‌شده‌ای در این ZIP پیدا نشد.')
+  const originals=file.size>512*MiB
+  const digests=new Set([...catalog.books.map(b=>b.id),...catalog.papers.map(p=>p.sha256)])
   let count=0
   for(const entry of entries){
     const data=await extract(file,entry,entries[count+1]?.offset??start)
     if(decoder.decode(data.subarray(0,5))!=='%PDF-')throw invalid()
+    if(originals&&!entry.name.startsWith('key-')){
+      const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',data))
+      const id=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')
+      if(!digests.has(id)||entry.name!==id.slice(0,16)+'.pdf')throw invalid()
+    }
     const blob=new Blob([data],{type:'application/pdf'})
     await store(entry.name,blob)
     count++

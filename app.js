@@ -1,7 +1,7 @@
 import {connect,connection,disconnect,sync,pages,queue,saveLibrary} from './sync.js'
 let bundled=0
 import {$,$$,icon,fa,esc,norm,ib,option,go,toast,modal,confirmBox,date,download,fieldName} from './ui.js'
-import {init,state,save,catalog,books,getBlob,addFiles,transact,paperTitle} from './data.js'
+import {init,state,save,catalog,books,getBlob,addFiles,transact,paperTitle,quality,setLite} from './data.js'
 import {openReader} from './reader.js'
 import {setup,runExam,history,report,expire,archiveList} from './exam.js'
 const root=$('#main')
@@ -60,7 +60,7 @@ function bookActions(container) {
 }
 const addButton=()=>`<button class="btn outline" id="upload">${icon('plus',18)}افزودن PDF</button>`
 function upload() {
-  const d=modal('افزودن به کتابخانه',`<p>فایل‌ها در همین مرورگر می‌مانند. با انتخاب پوشهٔ «منابع»، نسخه‌های اصلی PDF جای نسخه‌های سبک را روی این دستگاه می‌گیرند.</p>
+  const d=modal('افزودن به کتابخانه',`<p>فایل‌ها در همین مرورگر می‌مانند. با انتخاب پوشهٔ «منابع»، فایل‌های اصلی این دستگاه در اولویت قرار می‌گیرند.</p>
     <div class="uploadgrid">
     <label class="picker">${icon('file-up',28)}انتخاب فایل<input type="file" accept=".pdf,.jpg,.jpeg,.png" multiple></label>
     <label class="picker">${icon('folder-up',28)}انتخاب پوشه<input type="file" webkitdirectory multiple></label></div>
@@ -98,7 +98,7 @@ function home(){
     <div class="intro">
       <div class="eyebrow">${icon('graduation-cap',22)}کنکور ارشد کامپیوتر و فناوری اطلاعات</div>
       <h1>${active?'آزمونت در حال برگزاری است':'شبیه‌ساز کنکور ارشد'}</h1>
-      <p>${active?esc(active.title)+' · زمان آزمون در حال سپری شدن است.':'با دفترچه‌های اصلی سال‌های گذشته، زمان‌بندی واقعی و کارنامهٔ تحلیلی تمرین کن.'}</p>
+      <p>${active?esc(active.title)+' · زمان آزمون در حال سپری شدن است.':locked?'با اتصال کتابخانه، ۳۳۹ کتاب و جزوه و ۳۹ آزمون واقعی کنکور را باز کن.':'با دفترچه‌های اصلی سال‌های گذشته، زمان‌بندی واقعی و کارنامهٔ تحلیلی تمرین کن.'}</p>
       <div class="actions">
       ${locked?`<button class="btn" id="activate">${icon('lock-keyhole',18)}اتصال به کتابخانه</button>
       <button class="btn glass" id="startUpload">${icon('file-up',18)}افزودن PDF</button>`:`
@@ -171,6 +171,7 @@ async function read(id,page,key=false){
   const book=books().find(b=>b.id===id)||catalog.papers.filter(p=>p.sha256===id).map(p=>({title:fa(paperTitle(p)),id,format:'pdf'}))[0]
   if(!book)throw Error('فایل را دوباره از دستگاه وارد کنید.')
   const startRoute=routeId
+  root.innerHTML='<div class="loading">در حال دریافت '+(connection.active&&!quality.lite?'نسخهٔ اصلی ':'')+'PDF…</div>'
   const blob=await getBlob(id,key)
   if(startRoute!==routeId)return
   const recordId=key?'key-'+id:id
@@ -200,20 +201,23 @@ function accessPanel(){
     <div class="access-state"><b>وضعیت اتصال</b><span id="syncStatus" role="status"></span></div>
     ${connection.active?`
     <p>یادداشت‌ها، خط‌کشی‌ها، نشانک‌ها و پیشرفت منابع آرشیو، منتخب‌ها و کارنامه‌ها با حساب خصوصی شما همگام می‌شوند. فایل‌های شخصی و آزمون فعال روی دستگاه می‌مانند.</p>
+    <label class="inline"><input id="lite" type="checkbox" ${quality.lite?'checked':''}> نسخهٔ سبک برای اینترنت کند</label>
+    <p class="hint">در حالت عادی PDF اصلی باز می‌شود. در نسخهٔ سبک ممکن است رنگ و جست‌وجوی متن در دسترس نباشد.</p>
     <div class="actions"><button id="now" class="btn">${icon('refresh-cw',17)}همگام‌سازی</button><button id="disconnect" class="btn outline">قطع اتصال</button></div>`:`
-    <p>برای خواندن کتاب‌ها و شرکت در آزمون‌ها، فایل <bdi>darsyar-access.json</bdi> را روی دستگاه مورداعتماد انتخاب کن. مرورگر اتصال را به خاطر می‌سپارد.</p>
+    <p>برای باز کردن PDFهای اصلی کتاب‌ها و دفترچه‌های کنکور، فایل <bdi>darsyar-access.json</bdi> را روی دستگاه مورداعتماد انتخاب کن. مرورگر اتصال را به خاطر می‌سپارد.</p>
     <p class="hint">با اتصال، یادداشت و پیشرفت منابع آرشیو، منتخب‌ها و کارنامه‌ها با فضای خصوصی Cloudflare همگام می‌شوند. فایل‌های شخصی و آزمون فعال روی دستگاه می‌مانند.</p>
     <label class="picker btn">${icon('lock-keyhole')}انتخاب فایل اتصال<input type="file" id="accessFile" accept=".json"></label>`}
     <p class="hint" id="accessMessage" role="status"></p>
-    <details class="offline-box"><summary>استفاده از بستهٔ آفلاین</summary>
-      <p class="hint">اگر به مخزن خصوصی دسترسی داری، ابتدا فایل ZIP را از گیت‌هاب بگیر. با وارد کردن آن، نسخه‌های سبک PDF در این مرورگر ذخیره می‌شوند.</p>
-      <div class="actions"><a target="_blank" rel="noopener" class="btn light" href="https://github.com/Hoomanghkhani/konkoor406/archive/refs/heads/main.zip">دریافت بسته</a>
+    <details class="offline-box" ${!connection.active&&!bundled?'open':''}><summary>استفاده از بستهٔ آفلاین</summary>
+      <p class="hint">برای همهٔ PDFهای اصلی، فایل <bdi>darsyar-originals.zip</bdi> را انتخاب کن. به حدود ۲ گیگابایت فضای آزاد نیاز داری. از مخزن خصوصی هم می‌توانی بستهٔ سبک را بگیری. فایل‌ها در این مرورگر ذخیره می‌شوند.</p>
+      <div class="actions"><a target="_blank" rel="noopener" class="btn light" href="https://github.com/Hoomanghkhani/konkoor406/archive/refs/heads/main.zip">دریافت بستهٔ سبک</a>
       <label class="btn outline picker">وارد کردن ZIP<input id="bundleFile" type="file" accept=".zip"></label></div>
       <p id="bundleMessage" class="hint" role="status"></p>
     </details>`)
   statusLabel()
   const msg=$('#accessMessage',d)
   if(connection.active){
+    $('#lite').onchange=e=>setLite(e.target.checked)
     $('#now').onclick=async()=>{
       await sync()
       statusLabel()
@@ -234,7 +238,8 @@ function accessPanel(){
         render()
         toast('اتصال به کتابخانه برقرار شد')
       }catch(error){
-        msg.textContent=error instanceof SyntaxError?'این فایل، فایل اتصال درس‌یار نیست.':error.status||error.message.includes('اتصال')?error.message:'دسترسی به سرور برقرار نشد. اینترنت را بررسی کن.'
+        if(!error.status&&!(error instanceof SyntaxError))$('.offline-box',d).open=true
+        msg.textContent=error instanceof SyntaxError?'این فایل، فایل اتصال درس‌یار نیست.':error.status||error.message.includes('اتصال')?error.message:'ارتباط با سرور برقرار نشد. از بستهٔ آفلاین استفاده کن یا دوباره تلاش کن.'
       }finally{e.target.value='';e.target.disabled=false}
     }
   }
@@ -244,21 +249,22 @@ function accessPanel(){
     const hint=$('#bundleMessage',d)
     e.target.disabled=true
     hint.textContent='در حال بررسی فایل…'
+    const keyInput=$('#accessFile',d)
+    if(keyInput)keyInput.disabled=true
     try {
       const {importBundle,readBundleCatalog}=await import('./bundle.js')
-      if(!catalog.keys.length){
-        const index=await readBundleCatalog(file)
-        if(!index)throw Error('این بسته فهرست کتابخانه ندارد.')
-        await saveLibrary(index)
-      }
-      const count=await importBundle(file,catalog,(name,blob)=>transact('files','put','bundle/'+name,blob),n=>{hint.textContent=fa(n)+' فایل وارد شد'})
+      const index=await readBundleCatalog(file)
+      if(!index&&!catalog.keys.length)throw Error('این بسته فهرست کتابخانه ندارد.')
+      const count=await importBundle(file,index||catalog,(name,blob)=>transact('files','put','bundle/'+name,blob),n=>{hint.textContent=fa(n)+' فایل وارد شد'})
+      if(index)await saveLibrary(index)
+      await transact('records','put','original-bundle',file.size>512*1024**2)
       await transact('records','put','bundle-count',count)
       bundled=count
       if(d.contains(hint))d.close()
       render()
       toast(fa(count)+' فایل برای مطالعه آماده شد')
     }catch(error){hint.textContent=error.name==='QuotaExceededError'?'فضای مرورگر کافی نیست.':error.message}
-    finally{e.target.value='';e.target.disabled=false}
+    finally{e.target.value='';e.target.disabled=false;if(keyInput)keyInput.disabled=false}
   }
 }
 

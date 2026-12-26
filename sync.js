@@ -14,7 +14,7 @@ const update=status=>{
 async function request(path,options={},token=access) {
   if(!token)throw Error('برای استفاده از منابع خصوصی، فایل اتصال را انتخاب کن.')
   const r=await fetch(endpoint+path,{
-    ...options,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(35000),
+    ...options,cache:'no-store',credentials:'omit',redirect:'error',signal:options.signal||AbortSignal.timeout(path.startsWith('/v1/docs/')?180000:22000),
     headers:{Authorization:'Bearer '+token,...options.headers}
   })
   if(!r.ok){
@@ -26,7 +26,7 @@ async function request(path,options={},token=access) {
   return r
 }
 export async function privateFile(name){
-  if(!/^(?:key-)?[a-f0-9]{16}\.pdf$/.test(name))throw Error('نام فایل معتبر نیست.')
+  if(!/^(?:lite-)?(?:key-)?[a-f0-9]{16}\.pdf$/.test(name))throw Error('نام فایل معتبر نیست.')
   const r=await request('/v1/docs/'+name)
   if(!r.headers.get('content-type')?.includes('application/pdf'))throw Error('کتاب پیدا نشد.')
   return r.blob()
@@ -120,7 +120,7 @@ export async function connect(file) {
   if(file.size>1024)throw Error('فایل اتصال معتبر نیست.')
   const obj=JSON.parse(await file.text())
   if(obj.version!==1||!/^[a-f0-9]{64}$/.test(obj.access))throw Error('فایل اتصال معتبر نیست.')
-  const data=await (await request('/v1/library',{},obj.access)).json()
+  const data=await (await request('/v1/library',{signal:AbortSignal.timeout(22000)},obj.access)).json()
   await saveLibrary(data)
   await store('records','put','owner-key',obj.access)
   generation++
