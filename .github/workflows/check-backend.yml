@@ -8,7 +8,7 @@ jobs:
     steps:
       - name: Verify D1 and private routes without credentials
         env:
-          API: https://darsyar-konkoor406.hooman-ghkhani.workers.dev
+          API: https://darsyar-api-k406.pages.dev
         run: |
           set -eu
           curl --retry 2 --max-time 10 --fail-with-body --silent --show-error "$API/health" | jq -e '.ok and .d1 == "ready"'
