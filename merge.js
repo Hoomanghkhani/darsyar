@@ -1,10 +1,13 @@
 // The sync boundary deliberately excludes local file metadata, blobs, and live exams.
 export function snapshot(state) {
-  return structuredClone({
+  const out = {
     reading: state?.reading ?? {},
     favorites: state?.favorites ?? [],
     history: state?.history ?? []
-  })
+  }
+  if (state?.cards && Object.keys(state.cards).length) out.cards = state.cards
+  if (state?.customCards && state.customCards.length) out.customCards = state.customCards
+  return structuredClone(out)
 }
 
 const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0
@@ -70,6 +73,20 @@ function latest(_,left,right) {
   return order > 0 ? left : right
 }
 
+function latestCard(_, left, right) {
+  if (left === undefined || right === undefined) return left ?? right
+  const order = compare(left.updated ?? 0, right.updated ?? 0) || compare(canonical(left), canonical(right))
+  return order > 0 ? left : right
+}
+
+function latestCustom(_, left, right) {
+  if (left === undefined || right === undefined) return left ?? right
+  const order = compare(left.deleted ? 1 : 0, right.deleted ? 1 : 0)
+    || compare(left.created ?? 0, right.created ?? 0)
+    || compare(canonical(left), canonical(right))
+  return order > 0 ? left : right
+}
+
 const byId = rows => Object.fromEntries((rows || []).map(row => [row.id,row]))
 
 export function merge(base, local, remote) {
@@ -103,5 +120,8 @@ export function merge(base, local, remote) {
   const favorites = membership(base?.favorites,local?.favorites,remote?.favorites)
   const attempts = fields(byId(base?.history),byId(local?.history),byId(remote?.history),counted(latest))
   const history = Object.values(attempts).sort((a,b) => b.finished-a.finished || compare(a.id,b.id))
-  return { data:snapshot({reading,favorites,history}), conflicts }
+  const cards = fields(base?.cards, local?.cards, remote?.cards, latestCard)
+  const mergedCustom = fields(byId(base?.customCards), byId(local?.customCards), byId(remote?.customCards), latestCustom)
+  const customCards = Object.values(mergedCustom).sort((a,b) => (b.created ?? 0) - (a.created ?? 0) || compare(a.id, b.id))
+  return { data:snapshot({reading,favorites,history,cards,customCards}), conflicts }
 }

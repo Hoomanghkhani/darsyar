@@ -65,14 +65,16 @@ export async function readBook(id,onFallback){
   const current=key
   if(shelf.originals){
     cloud=new AbortController()
-    const timer=setTimeout(()=>cloud.abort(),9000)
+    let timer=setTimeout(()=>cloud.abort(),9000)
     try{
       const response=await fetch(endpoint+'/v1/docs/'+id.slice(0,16)+'.pdf',{
         headers:{Authorization:'Bearer '+readToken},credentials:'omit',redirect:'error',cache:'no-store',signal:cloud.signal
       })
       clearTimeout(timer)
       if(!response.ok||!response.headers.get('content-type')?.includes('application/pdf'))throw Error()
+      timer=setTimeout(()=>cloud.abort(),120000)
       const blob=await response.blob()
+      clearTimeout(timer)
       const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())
       const hex=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('')
       if(hex!==id||current!==key)throw Error()

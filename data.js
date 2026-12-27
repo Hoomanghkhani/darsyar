@@ -1,4 +1,4 @@
-import {initSync,privateFile,queue,pages,connection} from './sync.js'
+import {initSync,privateFile,queue,pages,connection,stateRecordKey} from './sync.js'
 import {toast} from './ui.js'
 import {protectedBook,readBook,restoreShelf} from './shelf.js'
 
@@ -18,8 +18,8 @@ export function transact(store,op,key,value) {
     tx.onabort=()=>reject(tx.error)
   })
 }
-export const state={reading:{},favorites:[],added:{},history:[],session:null}
-export const catalog={books:[],papers:[],keys:[],positions:{}}
+export const state={reading:{},favorites:[],added:{},history:[],session:null,cards:{},customCards:[]}
+export const catalog={books:[],papers:[],keys:[],positions:{},flashcards:{decks:[],cards:[]}}
 export const json=async path=>{
   const response=await fetch(path)
   if(!response.ok)throw Error('فایل داده در دسترس نیست')
@@ -32,6 +32,8 @@ export async function init(){
   db=await openDB()
   quality.lite=!!await transact('records','get','lite')
   Object.assign(state,await transact('records','get','state'))
+  state.cards=state.cards||{}
+  state.customCards=Array.isArray(state.customCards)?state.customCards:[]
   if(pages){
     const isOwner=await transact('records','get','owner-key')
     const local=await transact('records','get','bundle-count')
@@ -51,6 +53,17 @@ export async function init(){
     const [library,keys,positions]=await Promise.all([json('catalog.json'),json('keys.json'),json('positions.json')])
     Object.assign(catalog,library,{keys,positions})
   }
+  try{
+    const fc=await json('flashcards.json')
+    if(Array.isArray(fc?.cards)){
+      catalog.flashcards=fc
+      await transact('records','put','flashcards',fc)
+    }
+  }catch{
+    const cached=await transact('records','get','flashcards')
+    if(Array.isArray(cached?.cards))catalog.flashcards=cached
+  }
+  await initSync(state,catalog,transact)
   try {
     const pending=JSON.parse(localStorage.getItem(checkpoint))
     if(pending){
@@ -59,7 +72,6 @@ export async function init(){
       await save(pending.finished)
     }
   } catch { /* IndexedDB is still available if localStorage is disabled. */ }
-  await initSync(state,catalog,transact)
 }
 export function save(finished){
   let marker
@@ -69,7 +81,7 @@ export function save(finished){
       localStorage.setItem(checkpoint,marker)
     } catch { marker=null }
   }
-  return transact('records','put','state',state).then(()=>{
+  return transact('records','put',stateRecordKey(),state).then(()=>{
     if(!state.session)queue()
     try {
       if(marker&&localStorage.getItem(checkpoint)===marker)localStorage.removeItem(checkpoint)
