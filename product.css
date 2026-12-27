@@ -160,6 +160,23 @@
 .sim-card.it .sim-go{background:#4158b8}
 .sim-card.it .sim-go:hover{background:#314494}
 
+.sim-years{padding:20px 22px}
+.sim-years-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.sim-years-head h2{font-size:1.15rem}
+.year-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:10px}
+.year-tile{
+  text-align:right;background:#f8fbfc;border:1px solid #dce6ec;border-radius:13px;
+  padding:11px 13px;display:flex;flex-direction:column;gap:5px;
+  transition:border-color .15s,background .15s,transform .15s;
+}
+.year-tile:hover{border-color:var(--accent);background:var(--mint);transform:translateY(-2px)}
+.year-tile.done{border-color:#b7dfd5;background:#f3fbf8}
+.year-tile-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.year-tile-top strong{font-size:.94rem;color:var(--ink)}
+.year-done{display:inline-flex;align-items:center;gap:3px;font-size:.73rem;font-weight:700;color:#0e7459;background:#daf3eb;padding:2px 7px;border-radius:999px}
+.year-new{font-size:.73rem;font-weight:680;color:var(--accent)}
+.year-tile-meta{font-size:.77rem;color:var(--fg)}
+
 .sim-quick{background:white;border:1px solid var(--edge);border-radius:18px;padding:18px 20px;box-shadow:var(--shadow)}
 .sim-quick-label{display:flex;align-items:center;gap:7px;font-size:.92rem;font-weight:750;color:var(--ink);margin-bottom:12px}
 .sim-quick-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -265,6 +282,9 @@
   .sim-card h2{font-size:1.14rem}
   .sim-specs{gap:6px}
   .sim-specs span{font-size:.77rem;padding:4px 8px}
+  .sim-years{padding:14px}
+  .year-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .year-tile{padding:9px 10px}
   .sim-quick{padding:14px}
   .account-pill{height:36px;padding:0 10px;gap:6px}
   .account-pill span{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem}

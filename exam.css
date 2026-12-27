@@ -66,8 +66,47 @@
 .navques button{font-size:.9rem;color:var(--deep);background:var(--mint);border:0}
 #clear{background:white;color:var(--fg)}
 .choices [aria-pressed=true],.numbers [aria-current=true],.numbers [aria-current=true].answered{background:var(--accent);color:white;border-color:var(--accent)}
-.answers .modes{margin:10px 0 14px;flex-shrink:0}
-.answers .modes button{padding:5px 0;font-size:.89rem}
+.answers .modes{margin:10px 0 12px;flex-shrink:0}
+.answers .modes button{padding:5px 0;font-size:.87rem}
+.bubble-pane{padding:14px 16px;gap:0}
+.bubble-pane .sheethead h3{font-size:1.05rem;display:flex;align-items:center;gap:6px}
+.bubble-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px 2px 10px;scrollbar-width:thin;overscroll-behavior:contain}
+.bubble-sec{
+  font-size:.78rem;font-weight:750;color:var(--deep);background:var(--mint);
+  padding:4px 10px;border-radius:8px;margin-top:6px;position:sticky;top:0;z-index:2;
+}
+.bubble-sec:first-child{margin-top:0}
+.bubble-row{
+  display:grid;grid-template-columns:46px 1fr 32px;align-items:center;gap:8px;
+  padding:6px 8px;border-radius:11px;border:1px solid #e6edf1;background:#fafcfd;
+  transition:border-color .14s,background .14s;
+}
+.bubble-row.has-ans{background:#f3fbf8;border-color:#c8e5dd}
+.bubble-row.on-page{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.q-num{
+  height:34px;border-radius:8px;background:white;border:1px solid #d7e1e7;
+  font-weight:800;font-size:.9rem;color:var(--ink);display:grid;place-items:center;
+}
+.q-num:hover{border-color:var(--accent);color:var(--accent)}
+.q-opts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.opt-b{
+  height:36px;border-radius:10px;border:1.5px solid #cbd7df;background:white;
+  font-weight:750;font-size:.95rem;color:var(--ink);display:grid;place-items:center;
+  transition:background .12s,border-color .12s,color .12s,transform .1s;
+}
+.opt-b:hover:enabled{border-color:var(--accent);background:var(--mint);color:var(--deep)}
+.opt-b[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:white;box-shadow:0 2px 6px #00796d38}
+.q-flag{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#93a4b1}
+.q-flag:hover{background:#fff4dd;color:#c7790a}
+.q-flag.on{color:#c7790a;background:#fff4dd}
+.q-flag.on svg{fill:#ffd15b}
+.bubble-empty{text-align:center;padding:24px 12px;display:grid;gap:12px;justify-items:center;color:var(--fg);font-size:.9rem}
+.sheet-pager{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  border-top:1px solid var(--edge);padding-top:10px;margin-top:8px;flex-shrink:0;
+}
+.sheet-pager .btn{min-height:36px;padding:4px 10px;font-size:.82rem;gap:4px}
+#sheetPageInfo{font-size:.78rem;color:var(--fg);font-weight:620;text-align:center}
 .numbers{display:grid;grid-template-columns:repeat(6,1fr);overflow:auto;gap:7px;align-content:start;padding:4px;position:relative;scrollbar-width:thin}
 .numbers button{padding:5px 1px;border-radius:8px;position:relative;font-size:.93rem}
 .numbers p{grid-column:1/-1}
@@ -108,22 +147,20 @@ td:first-child,th:first-child{text-align:right}
  .archiveRow>span{font-size:.82rem}.archiveRow .actions{grid-column:1/-1;grid-row:3;gap:15px}
  .archiveRow .link{font-size:.8rem}.rowheading h3{font-size:.94rem}.rowheading .examicon{width:36px;height:36px;border-radius:10px}
  .historyRow .rowheading{grid-column:1/-1}.historyRow{grid-template-columns:1fr 1fr auto auto}.historyRow .btn{grid-row:2;grid-column:3}
- .playarea,.review{display:flex;flex-direction:column;overflow:auto;padding:7px;gap:8px}
+ .playarea{display:flex;flex-direction:column;overflow:hidden;padding:6px;gap:6px}
+ .review{display:flex;flex-direction:column;overflow:auto;padding:7px;gap:8px}
  .examhead{padding:7px 10px;gap:8px}.examhead strong{display:none}.examhead .btn{min-height:38px;padding:6px 13px;font-size:.86rem}
  .timer{margin-left:auto;min-width:0;font-size:1.04rem;padding:4px 10px}
- .viewer,.review .viewer{min-height:43dvh;flex:1}.answers{display:contents}
- .session #selection{padding:8px 13px;background:white;border-radius:14px;margin:0}
- .session .answers>.sheethead,.session .modes,.session .numbers{background:white;padding:6px 12px;border-radius:12px;margin:0}
- .session .answers>.sheethead{display:none}
- .sheethead h2{font-size:1rem}
- .session #flag{width:31px}
- #selection .hint{font-size:.8rem}
- .choices{margin:8px 0;gap:7px}
- .choices button{min-height:40px;padding:3px}
- .navques button{padding:4px;font-size:.85rem}
- .session .modes{padding:2px;background:#dfe9ed}
- .session .numbers{grid-template-columns:repeat(7,1fr);min-height:87px;max-height:120px}
- .session .numbers button{padding:3px}
+ .playarea .viewer{flex:0 0 50dvh;min-height:0}
+ .review .viewer{min-height:43dvh;flex:1}
+ .bubble-pane{flex:1;min-height:0;padding:10px 10px 8px;border-radius:14px}
+ .bubble-pane .modes{margin:6px 0 8px;padding:3px}
+ .bubble-pane .modes button{font-size:.8rem;padding:4px 2px}
+ .bubble-row{grid-template-columns:38px 1fr 28px;gap:6px;padding:5px 6px}
+ .q-num{height:32px;font-size:.84rem}
+ .opt-b{height:34px;font-size:.9rem;border-radius:9px}
+ .sheet-pager{padding-top:7px;margin-top:6px}
+ .sheet-pager .btn{min-height:34px;padding:4px 8px;font-size:.78rem}
  .pagebar{font-size:.8rem;gap:9px;padding:4px 8px}.pagebar .iconbtn{width:32px}
  .review{height:auto;padding:0}.review .viewer{height:65dvh;flex:none}
  #results{max-height:230px}.stats{display:grid;grid-template-columns:repeat(3,1fr)}

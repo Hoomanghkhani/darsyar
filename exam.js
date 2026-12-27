@@ -1,6 +1,7 @@
 import {$,$$,icon,fa,latin,esc,ib,option,go,toast,modal,confirmBox,date,fieldName} from './ui.js'
 import {state,save,catalog,loadPdf} from './data.js'
 import {groupsFor,question,score,grade,sample,parseKey} from './scoring.js'
+
 const examKey=(field,year)=>catalog.keys.find(k=>k.field===field&&k.year===Number(year))
 const title=k=>fieldName(k.field)+' '+fa(k.year)
 const duration=ms=>fa([Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,'0')).join(':'))
@@ -40,7 +41,6 @@ async function launch(config, triggerBtn=null){
   review?.setAttribute('aria-busy','true')
   let ready=false
   try{
-    // Preload the first question's booklet so even multi-year random mocks launch quickly.
     const firstSource=config.items[0]?.source
     if(firstSource){
       const pdf=loadPdf(firstSource)
@@ -80,79 +80,44 @@ export function expire(){
   return state.session&&Date.now()>=state.session.end?finish(true):null
 }
 
-function compatiblePool(field){
-  const sorted=catalog.keys.filter(k=>k.field===field).sort((a,b)=>b.year-a.year)
-  const latest=sorted[0]
-  if(!latest)return {latest:null,pool:[]}
-  const pool=sorted.filter(k=>k.ends.length===latest.ends.length&&String(k.names)===String(latest.names))
-  return {latest,pool:pool.length?pool:[latest]}
-}
-
-function seenKeys(){
-  const set=new Set()
-  for(const attempt of state.history.slice(0,12)){
-    for(const item of attempt.items||[])set.add(item.year+':'+item.n+':'+item.source)
-  }
-  return set
-}
-
-function buildRandomMock(field, quickCount=0){
-  const {latest,pool}=compatiblePool(field)
-  if(!latest)return null
-  const groups=groupsFor(latest).map(g=>({...g}))
-  const seen=seenKeys()
-  const totalTemplate=latest.answers.length
-  const picked=[]
-  let remaining=quickCount
-  groups.forEach((g,idx)=>{
-    const fullSize=g.end-g.start+1
-    let target=fullSize
-    if(quickCount>0){
-      if(idx===groups.length-1)target=Math.max(1,remaining)
-      else{
-        target=Math.max(1,Math.round(quickCount*(fullSize/totalTemplate)))
-        remaining=Math.max(1,remaining-target)
-      }
-    }
-    const candidates=[]
-    for(const k of pool){
-      const kg=groupsFor(k)
-      const sec=kg[idx]
-      if(!sec)continue
-      for(let n=sec.start;n<=sec.end;n++){
-        const q=question(k,n,kg)
-        if(!q.key||q.missing)continue
-        candidates.push({...q,group:idx})
-      }
-    }
-    const fresh=candidates.filter(q=>!seen.has(q.year+':'+q.n+':'+q.source))
-    const old=candidates.filter(q=>seen.has(q.year+':'+q.n+':'+q.source))
-    const takeFresh=sample(fresh,Math.min(target,fresh.length))
-    const takeRest=takeFresh.length<target?sample(old,Math.min(target-takeFresh.length,old.length)):[]
-    picked.push(...takeFresh,...takeRest)
-  })
-  // Re-index group start/end ranges to match the generated exam item positions
-  let cursor=1
-  const outGroups=groups.map((g,idx)=>{
-    const count=picked.filter(x=>x.group===idx).length
-    const start=cursor
-    const end=Math.max(start,cursor+Math.max(1,count)-1)
-    cursor+=count
-    return {...g,start,end}
-  })
-  const yearsRange=pool.length>1?`${fa(pool.at(-1).year)} تا ${fa(pool[0].year)}`:fa(latest.year)
-  const minutes=quickCount>0?Math.max(20,Math.round(picked.length*(latest.minutes/totalTemplate))):latest.minutes
+function buildFullBooklet(exam){
+  const groups=groupsFor(exam)
+  const items=exam.answers.map((_,i)=>question(exam,i+1,groups))
+  const split=exam.bookletMinutes?.length===2?exam.bookletMinutes[0]:null
   return {
-    field,
-    title:quickCount>0
-      ?`آزمون کوتاه تصادفی · ${fieldName(field)}`
-      :`شبیه‌ساز کنکور ${fieldName(field)} (تصادفی ${yearsRange})`,
-    items:picked,
-    groups:outGroups,
-    minutes,
-    split:null,
+    field:exam.field,
+    title:title(exam),
+    items,
+    groups,
+    minutes:exam.minutes,
+    split,
     penalty:1/3
   }
+}
+
+function completedYearsMap(field){
+  const map=new Map()
+  for(const attempt of state.history){
+    if(attempt.field!==field||!attempt.items?.length)continue
+    const years=new Set(attempt.items.map(x=>x.year))
+    if(years.size===1){
+      const yr=[...years][0]
+      const rate=score(attempt).rate
+      if(!map.has(yr)||(rate!=null&&(map.get(yr)==null||rate>map.get(yr)))){
+        map.set(yr,rate)
+      }
+    }
+  }
+  return map
+}
+
+function pickNextBooklet(field){
+  const all=catalog.keys.filter(k=>k.field===field).sort((a,b)=>b.year-a.year)
+  if(!all.length)return null
+  const done=completedYearsMap(field)
+  const fresh=all.filter(k=>!done.has(k.year))
+  const pool=fresh.length?fresh:all
+  return pool[Math.floor(Math.random()*pool.length)]
 }
 
 function recentMistakes(max=20){
@@ -188,135 +153,142 @@ export function setup(root,field='ce',year){
     $('#end').onclick=()=>confirmBox('پایان آزمون','با پاسخ‌های فعلی کارنامه صادر می‌شود.','تحویل',()=>go('report/'+finish(false)))
     return
   }
-  const ceInfo=compatiblePool('ce'), itInfo=compatiblePool('it')
+  const ceKeys=catalog.keys.filter(k=>k.field==='ce').sort((a,b)=>b.year-a.year)
+  const itKeys=catalog.keys.filter(k=>k.field==='it').sort((a,b)=>b.year-a.year)
+  const ceDone=completedYearsMap('ce'), itDone=completedYearsMap('it')
   const wrongBank=recentMistakes(20)
   const explicitYear=Boolean(year)
-  let exam=examKey(field,year)||catalog.keys.filter(k=>k.field===field).sort((a,b)=>b.year-a.year)[0]||catalog.keys[0]
+  let yearTab=field==='it'?'it':'ce'
+  let exam=examKey(field,year)||ceKeys[0]||catalog.keys[0]
   let mode='full'
 
   function renderPage(){
     const groups=groupsFor(exam)
     const fieldKeys=catalog.keys.filter(k=>k.field===exam.field).sort((a,b)=>b.year-a.year)
-    const full=mode==='full',mixed=mode==='mix'
+    const full=mode==='full'
     const total=exam.answers.length
     const keyString=exam.answers.map((k,i)=>(k||'-')+(exam.positive.includes(i+1)?'+':'')).join(' ')
-    const pool=fieldKeys.filter(k=>k.ends.length===exam.ends.length&&String(k.names)===String(exam.names)&&k.year<=exam.year)
-    const ceYears=ceInfo.pool.length>1?`${fa(ceInfo.pool.at(-1).year)}–${fa(ceInfo.pool[0].year)}`:fa(ceInfo.latest?.year||'')
-    const itYears=itInfo.pool.length>1?`${fa(itInfo.pool.at(-1).year)}–${fa(itInfo.pool[0].year)}`:fa(itInfo.latest?.year||'')
+    const ceSpan=ceKeys.length?`${fa(ceKeys.at(-1).year)} تا ${fa(ceKeys[0].year)}`:''
+    const itSpan=itKeys.length?`${fa(itKeys.at(-1).year)} تا ${fa(itKeys[0].year)}`:''
+    const tabKeys=yearTab==='it'?itKeys:ceKeys
+    const tabDone=yearTab==='it'?itDone:ceDone
 
     root.innerHTML=`
       <section class="sim-hero">
         <div class="sim-hero-head">
           <div>
-            <span class="eyebrow">${icon('shuffle',14)} شبیه‌ساز هوشمند کنکور ۱۴۰۶</span>
-            <h1>آزمون شبیه‌ساز واقعی با یک کلیک</h1>
-            <p>بدون نیاز به تنظیمات دستی؛ هر بار یک کنکور استاندارد و تصادفی از سؤالات واقعی سال‌های اخیر (با زمان‌بندی اصلی، ضرایب ۱۴۰۶ و نمرهٔ منفی یک‌سوم) برایت ساخته می‌شود.</p>
+            <span class="eyebrow">${icon('book-open-text',14)} شبیه‌ساز دفترچهٔ کامل کنکور واقعی</span>
+            <h1>آزمون دقیقاً عین دفترچهٔ PDF و پاسخ‌برگ کنکور</h1>
+            <p>با یک کلیک، یک دفترچهٔ کامل از تمام <b>${fa(catalog.keys.length)} دورهٔ موجود</b> (با اولویت سال‌هایی که هنوز نداده‌ای) عین PDF واقعی کنار پاسخ‌برگ چندردیفه باز می‌شود.</p>
           </div>
-          <a class="btn light" href="#archive">${icon('files',17)} آرشیو دفترچه‌ها</a>
+          <a class="btn light" href="#archive">${icon('files',17)} آرشیو دفترچه‌ها و کلیدها</a>
         </div>
 
         <div class="sim-cards">
-          ${ceInfo.latest?`<article class="sim-card ce">
+          ${ceKeys.length?`<article class="sim-card ce">
             <div class="sim-card-top">
               <div class="examicon ce">${icon('cpu',24)}</div>
-              <span class="sim-code">کد ۱۲۷۷</span>
+              <span class="sim-code">کد ۱۲۷۷ · ${fa(ceDone.size)} از ${fa(ceKeys.length)} دوره</span>
             </div>
             <h2>شبیه‌ساز کنکور مهندسی کامپیوتر</h2>
-            <p>ترکیب تصادفی و بدون تکرار از <b>${fa(ceInfo.pool.length)} دورهٔ اخیر (${ceYears})</b> دقیقاً مطابق بودجه‌بندی ۶ بخشی کنکور ارشد.</p>
+            <p>شروع یک دفترچهٔ کامل واقعی از میان <b>تمام ${fa(ceKeys.length)} دوره (${ceSpan})</b> با ترتیب اصلی سؤالات، زمان رسمی و نمرهٔ منفی یک‌سوم.</p>
             <div class="sim-specs">
-              <span>${icon('scroll-text',15)} ${fa(ceInfo.latest.answers.length)} سؤال واقعی</span>
-              <span>${icon('clock-3',15)} ${fa(ceInfo.latest.minutes)} دقیقه</span>
+              <span>${icon('files',15)} همهٔ ${fa(ceKeys.length)} دوره</span>
+              <span>${icon('scroll-text',15)} دفترچهٔ PDF کامل</span>
               <span>${icon('target',15)} نمره منفی ۱/۳</span>
             </div>
-            <button class="btn sim-go" id="simCeFull">${icon('play',18)} شروع شبیه‌سازی کنکور کامپیوتر</button>
+            <button class="btn sim-go" id="simCeFull">${icon('play',18)} شروع یک کنکور کامل کامپیوتر</button>
           </article>`:''}
 
-          ${itInfo.latest?`<article class="sim-card it">
+          ${itKeys.length?`<article class="sim-card it">
             <div class="sim-card-top">
               <div class="examicon it">${icon('network',24)}</div>
-              <span class="sim-code">کد ۱۲۷۶</span>
+              <span class="sim-code">کد ۱۲۷۶ · ${fa(itDone.size)} از ${fa(itKeys.length)} دوره</span>
             </div>
             <h2>شبیه‌ساز کنکور فناوری اطلاعات (IT)</h2>
-            <p>ترکیب تصادفی و بدون تکرار از <b>${fa(itInfo.pool.length)} دورهٔ اخیر (${itYears})</b> دقیقاً مطابق بودجه‌بندی ۴ بخشی کنکور IT.</p>
+            <p>شروع یک دفترچهٔ کامل واقعی از میان <b>تمام ${fa(itKeys.length)} دوره (${itSpan})</b> با ترتیب اصلی سؤالات، زمان رسمی و نمرهٔ منفی یک‌سوم.</p>
             <div class="sim-specs">
-              <span>${icon('scroll-text',15)} ${fa(itInfo.latest.answers.length)} سؤال واقعی</span>
-              <span>${icon('clock-3',15)} ${fa(itInfo.latest.minutes)} دقیقه</span>
+              <span>${icon('files',15)} همهٔ ${fa(itKeys.length)} دوره</span>
+              <span>${icon('scroll-text',15)} دفترچهٔ PDF کامل</span>
               <span>${icon('target',15)} نمره منفی ۱/۳</span>
             </div>
-            <button class="btn sim-go" id="simItFull">${icon('play',18)} شروع شبیه‌سازی کنکور IT</button>
+            <button class="btn sim-go" id="simItFull">${icon('play',18)} شروع یک کنکور کامل IT</button>
           </article>`:''}
         </div>
 
-        <div class="sim-quick">
-          <div class="sim-quick-label">${icon('zap',16)} آزمون‌های سریع و هدفمند</div>
-          <div class="sim-quick-row">
-            ${ceInfo.latest?`<button class="quick-btn" id="simCeQuick">
-              <strong>آزمون کوتاه کامپیوتر (۲۰ سؤال)</strong>
-              <span>حدود ۴۰ دقیقه · تصادفی از همهٔ بخش‌ها</span>
-            </button>`:''}
-            ${itInfo.latest?`<button class="quick-btn" id="simItQuick">
-              <strong>آزمون کوتاه IT (۲۰ سؤال)</strong>
-              <span>حدود ۴۵ دقیقه · تصادفی از همهٔ بخش‌ها</span>
-            </button>`:''}
-            <button class="quick-btn ${wrongBank.items.length?'':'muted-btn'}" id="simWrong" ${wrongBank.items.length?'':'disabled'}>
-              <strong>مرور هوشمند غلط‌های قبلی</strong>
-              <span>${wrongBank.items.length?`${fa(wrongBank.items.length)} سؤال غلط ذخیره‌شده در کارنامه‌ها`:'پس از اولین آزمون فعال می‌شود'}</span>
-            </button>
+        <div class="sim-years panel">
+          <div class="sim-years-head">
+            <div>
+              <h2>انتخاب مستقیم هر دوره (همهٔ ${fa(catalog.keys.length)} سال)</h2>
+              <p class="muted">روی هر سال کلیک کن تا دقیقاً دفترچهٔ کامل همان کنکور شروع شود.</p>
+            </div>
+            <div class="chips">
+              <button type="button" class="chip ${yearTab==='ce'?'on':''}" data-ytab="ce">کامپیوتر (${fa(ceKeys.length)} دوره)</button>
+              <button type="button" class="chip ${yearTab==='it'?'on':''}" data-ytab="it">فناوری اطلاعات (${fa(itKeys.length)} دوره)</button>
+              ${wrongBank.items.length?`<button type="button" class="chip" id="simWrong">${icon('rotate-ccw',14)} مرور غلط‌ها (${fa(wrongBank.items.length)})</button>`:''}
+            </div>
+          </div>
+          <div class="year-grid">
+            ${tabKeys.map(k=>{
+              const best=tabDone.has(k.year)?tabDone.get(k.year):undefined
+              return `<button type="button" class="year-tile ${best!==undefined?'done':''}" data-start-field="${k.field}" data-start-year="${k.year}">
+                <div class="year-tile-top">
+                  <strong>کنکور ${fa(k.year)}</strong>
+                  ${best!==undefined?`<span class="year-done">${icon('check',13)} ${best!==null?percent(best):'انجام‌شده'}</span>`:'<span class="year-new">شروع</span>'}
+                </div>
+                <div class="year-tile-meta">${fa(k.answers.length)} سؤال · ${fa(k.minutes)} دقیقه${k.bookletMinutes?' · ۲ دفترچه':''}</div>
+              </button>`
+            }).join('')}
           </div>
         </div>
       </section>
 
       <details class="panel advanced-exam" id="advancedExam" ${explicitYear?'open':''}>
-        <summary>${icon('settings-2',18)} انتخاب یک سال مشخص یا تنظیمات پیشرفتهٔ آزمون ${explicitYear?`<span class="badge">${title(exam)}</span>`:''}</summary>
+        <summary>${icon('settings-2',18)} تنظیمات پیشرفته (تمرین بازه‌ای، تغییر زمان، ضرایب یا کلید) ${explicitYear?`<span class="badge">${title(exam)}</span>`:''}</summary>
         <form class="setup" id="design">
           <div class="adv-left">
-            <div class="modes">${[['full','دفترچهٔ کامل یک سال'],['range','تمرین مبحثی'],['mix','ترکیب دلخواه سال‌ها']].map(([m,t])=>`<button type="button" data-mode="${m}" aria-pressed="${m===mode}">${t}</button>`).join('')}</div>
+            <div class="modes">${[['full','دفترچهٔ کامل'],['range','تمرین بازه‌ای از همین سال']].map(([m,t])=>`<button type="button" data-mode="${m}" aria-pressed="${m===mode}">${t}</button>`).join('')}</div>
             <div class="fields">
               <label>رشته<select id="field">${['ce','it'].map(f=>option(f,fieldName(f),f===exam.field)).join('')}</select></label>
-              <label>${mixed?'آخرین سال':'سال آزمون'}<select id="year">${fieldKeys.map(k=>option(k.year,fa(k.year),exam.year===k.year)).join('')}</select></label>
+              <label>سال آزمون<select id="year">${fieldKeys.map(k=>option(k.year,fa(k.year),exam.year===k.year)).join('')}</select></label>
             </div>
-            ${mixed?`<fieldset class="years"><legend>دفترچه‌های هم‌ساختار</legend>${pool.map((k,i)=>`<label><input type="checkbox" name="years" value="${k.year}" ${i<3?'checked':''}>${fa(k.year)}</label>`).join('')}</fieldset>`:''}
             ${!full?`<div class="fields"><label>بخش<select id="part"><option value="-1">همهٔ بخش‌ها</option>${groups.map((g,i)=>option(i,g.name)).join('')}</select></label>
-            <label>تعداد سؤال ${numeric('amount',15,1,1000)}</label></div>
-            ${!mixed?`<div class="fields"><label>از سؤال ${numeric('from',1,1,total)}</label><label>تا سؤال ${numeric('to',total,1,total)}</label></div>
-            <label class="inline"><input type="checkbox" id="random" checked> انتخاب تصادفی از بازه</label>`:''}`:''}
+            <label>از سؤال ${numeric('from',1,1,total)}</label></div>
+            <div class="fields"><label>تا سؤال ${numeric('to',total,1,total)}</label></div>`:''}
             <div class="section"><h3>ضرایب بخش‌ها</h3></div>
-            <div class="weights">${groups.map((g,i)=>`<div><label for="w${i}">${g.name}<small>${mixed?'':fa(g.start)+' تا '+fa(g.end)}</small></label>
+            <div class="weights">${groups.map((g,i)=>`<div><label for="w${i}">${g.name}<small>${fa(g.start)+' تا '+fa(g.end)}</small></label>
             ${numeric('w'+i,g.weight,0,100,.1)}</div>`).join('')}</div>
-            ${mixed?'':`<details class="key-editor"><summary>ویرایش کلید و مرز بخش‌ها</summary>
+            <details class="key-editor"><summary>ویرایش کلید و مرز بخش‌ها</summary>
             <input id="ends" dir="ltr" aria-label="مرز بخش‌ها" value="${exam.ends.join(' ')}">
             <textarea id="keys" dir="ltr" rows="4" aria-label="کلید پاسخ">${keyString}</textarea>
-            <div class="actions">${sourceLinks(exam)}</div></details>`}
+            <div class="actions">${sourceLinks(exam)}</div></details>
           </div>
           <aside class="adv-right summary">
-            <h3>${mixed?'آزمون ترکیبی':title(exam)}</h3>
+            <h3>${title(exam)}</h3>
             <p class="hint" id="available"></p>
-            <label>زمان آزمون به دقیقه ${numeric('minutes',full?exam.minutes:25,1,600)}</label>
+            <label>زمان آزمون به دقیقه ${numeric('minutes',full?exam.minutes:30,1,600)}</label>
             <label>جریمهٔ پاسخ غلط<select id="penalty">
               <option value="third">یک‌سوم نمرهٔ مثبت</option><option value="0">بدون نمرهٔ منفی</option><option value=".25">یک‌چهارم نمرهٔ مثبت</option><option value=".5">نصف نمرهٔ مثبت</option>
             </select></label>
-            <button class="btn" type="submit">${icon('play',17)} شروع آزمون انتخابی</button>
+            <button class="btn" type="submit">${icon('play',17)} شروع این آزمون</button>
           </aside>
         </form>
       </details>
     `
 
-    // 1-Click Random Simulators
+    // 1-Click Full Real Booklet Simulators (All Years)
     $('#simCeFull')?.addEventListener('click', e => {
-      const cfg=buildRandomMock('ce',0)
-      if(cfg)launch(cfg, e.currentTarget)
+      const picked=pickNextBooklet('ce')
+      if(picked)launch(buildFullBooklet(picked), e.currentTarget)
     })
     $('#simItFull')?.addEventListener('click', e => {
-      const cfg=buildRandomMock('it',0)
-      if(cfg)launch(cfg, e.currentTarget)
+      const picked=pickNextBooklet('it')
+      if(picked)launch(buildFullBooklet(picked), e.currentTarget)
     })
-    $('#simCeQuick')?.addEventListener('click', e => {
-      const cfg=buildRandomMock('ce',20)
-      if(cfg)launch(cfg, e.currentTarget)
-    })
-    $('#simItQuick')?.addEventListener('click', e => {
-      const cfg=buildRandomMock('it',20)
-      if(cfg)launch(cfg, e.currentTarget)
+    $$('[data-ytab]',root).forEach(b=>b.onclick=()=>{yearTab=b.dataset.ytab;renderPage()})
+    $$('[data-start-year]',root).forEach(b=>b.onclick=e=>{
+      const chosen=examKey(b.dataset.startField,b.dataset.startYear)
+      if(chosen)launch(buildFullBooklet(chosen), e.currentTarget)
     })
     $('#simWrong')?.addEventListener('click', e => {
       if(!wrongBank.items.length)return
@@ -331,49 +303,43 @@ export function setup(root,field='ce',year){
       }, e.currentTarget)
     })
 
-    // Advanced custom/specific-year handlers
+    // Advanced specific-year / range settings
     const val=id=>Number($('#'+id).value)
     const choose=()=>{
-      const years=mixed?$$('[name=years]:checked').map(el=>examKey(exam.field,el.value)):[exam]
-      const rows=years.flatMap(k=>k.answers.map((_,i)=>question(k,i+1,k===exam?groups:groupsFor(k))))
+      const rows=exam.answers.map((_,i)=>question(exam,i+1,groups))
       if(full)return rows
-      return rows.filter(x=>x.key&&!x.missing&&(val('part')<0||x.group===val('part'))&&(mixed||(x.n>=val('from')&&x.n<=val('to'))))
+      return rows.filter(x=>(val('part')<0||x.group===val('part'))&&x.n>=val('from')&&x.n<=val('to'))
     }
     const showAvailable=()=>{
       const n=choose().length
-      $('#available').textContent=fa(n)+(full?' سؤال در دفترچه':' سؤال قابل انتخاب')
-      if(!full)$('#amount').max=Math.max(1,n)
+      $('#available').textContent=fa(n)+' سؤال از '+title(exam)
     }
     showAvailable()
-    $('#field').onchange=e=>{exam=catalog.keys.filter(k=>k.field===e.target.value).sort((a,b)=>b.year-a.year)[0];renderPage()}
-    $('#year').onchange=e=>{exam=examKey(exam.field,e.target.value);renderPage()}
+    $('#field').onchange=e=>{exam=catalog.keys.filter(k=>k.field===e.target.value).sort((a,b)=>b.year-a.year)[0];renderPage();$('#advancedExam').open=true}
+    $('#year').onchange=e=>{exam=examKey(exam.field,e.target.value);renderPage();$('#advancedExam').open=true}
     $$('[data-mode]').forEach(x=>x.onclick=()=>{mode=x.dataset.mode;renderPage();$('#advancedExam').open=true})
     if(!full)$('#part').onchange=()=>{
       const g=groups[val('part')]
-      if(!mixed){$('#from').value=g?.start||1;$('#to').value=g?.end||total}
-      $('#amount').value=Math.min(val('amount'),choose().length)||1
+      $('#from').value=g?.start||1
+      $('#to').value=g?.end||total
       showAvailable()
     }
     $('#design').oninput=showAvailable
     $('#design').onsubmit=e=>{
       e.preventDefault()
-      if(!mixed){
-        const ends=latin($('#ends').value).trim().split(/[\s,،]+/).map(Number)
-        if(ends.length!==groups.length||ends.at(-1)!==total||!ends.every((end,i)=>Number.isInteger(end)&&end>(ends[i-1]||0)))return toast('مرز بخش‌ها باید صعودی و تا آخرین سؤال باشد.')
-        groups.forEach((g,i)=>{g.start=(ends[i-1]||0)+1;g.end=ends[i]})
-        const parsed=parseKey(latin($('#keys').value),total)
-        if(!parsed)return toast('کلید باید دقیقاً '+fa(total)+' پاسخ معتبر داشته باشد.')
-        exam={...exam,...parsed}
-      }
+      const ends=latin($('#ends').value).trim().split(/[\s,،]+/).map(Number)
+      if(ends.length!==groups.length||ends.at(-1)!==total||!ends.every((end,i)=>Number.isInteger(end)&&end>(ends[i-1]||0)))return toast('مرز بخش‌ها باید صعودی و تا آخرین سؤال باشد.')
+      groups.forEach((g,i)=>{g.start=(ends[i-1]||0)+1;g.end=ends[i]})
+      const parsed=parseKey(latin($('#keys').value),total)
+      if(!parsed)return toast('کلید باید دقیقاً '+fa(total)+' پاسخ معتبر داشته باشد.')
+      exam={...exam,...parsed}
       groups.forEach((g,i)=>g.weight=val('w'+i))
-      const candidates=choose()
-      const amount=full?total:val('amount')
-      if(amount>candidates.length||!candidates.length)return toast('سؤال کافی در بازه یا سال‌های انتخابی نیست.')
-      const items=full?candidates:(mixed||$('#random').checked?sample(candidates,amount):candidates.slice(0,amount))
+      const items=choose()
+      if(!items.length)return toast('سؤالی در بازهٔ انتخابی نیست.')
       if(!items.some(x=>groups[x.group]?.weight>0&&x.key))return toast('حداقل یک بخش انتخاب‌شده باید ضریب مثبت و کلید داشته باشد.')
       const minutes=val('minutes')
       const split=full&&exam.bookletMinutes?.length===2?minutes*exam.bookletMinutes[0]/exam.minutes:null
-      launch({field:exam.field,title:mixed?'ترکیبی · '+fieldName(exam.field):title(exam)+(full?'':' · تمرین'),items,groups,minutes,split,penalty:$('#penalty').value==='third'?1/3:val('penalty')})
+      launch({field:exam.field,title:title(exam)+(full?'':' · تمرین'),items,groups,minutes,split,penalty:$('#penalty').value==='third'?1/3:val('penalty')})
     }
     if(explicitYear)$('#advancedExam')?.scrollIntoView({behavior:'smooth',block:'start'})
   }
@@ -381,7 +347,6 @@ export function setup(root,field='ce',year){
 }
 
 // Coordinates refer to the layout of the scanned page, keyed by global question number.
-// An older catalog may not include them. Keep the full booklet available for context.
 function boundsFor(item){
   if(item.missing)return null
   const box=catalog.positions?.[item.source.slice(0,16)]?.[item.n]
@@ -390,7 +355,8 @@ function boundsFor(item){
   return Number.isFinite(top)&&Number.isFinite(bottom)&&top>=0&&top<bottom&&bottom<=1?box:null
 }
 
-function viewer(host,attempt){
+function viewer(host,attempt,opts={}){
+  const {defaultFocus=true,onPageChange=null}=opts
   const pdfs=prepared.get(attempt)||new Map()
   prepared.delete(attempt)
   let disposed=false,run=0,zoom=1,task,original,current,file,box,focused=false
@@ -410,7 +376,6 @@ function viewer(host,attempt){
     const first=focused?Math.floor(box[0]*src.height):0
     const end=focused?Math.ceil(box[1]*src.height):src.height
     const height=end-first
-    // Draw from the high-resolution original on every zoom, never from a prior crop.
     const width=Math.min(src.width,Math.ceil(paper.clientWidth*zoom*devicePixelRatio))
     canvas.style.width=zoom*100+'%'
     if(canvas.width===width)return
@@ -435,6 +400,15 @@ function viewer(host,attempt){
     paper.scrollLeft+=next.left+x*next.width-e.clientX
     paper.scrollTop+=next.top+y*next.height-e.clientY
   }
+
+  function pageBounds(){
+    const splitAt=examKey(attempt.field,original.year)?.secondAt
+    const splitPage=splitAt&&attempt.split&&!attempt.finished?file.starts.indexOf(splitAt)+1:0
+    const first=splitPage&&original.stage===1?splitPage:1
+    const last=splitPage&&original.stage===0?splitPage-1:Math.max(1,file.starts.length)
+    return {first,last}
+  }
+
   $('#backpage',host).onclick=()=>draw(current-1,false)
   $('#nextpage',host).onclick=()=>draw(current+1,false)
   mode.onclick=()=>draw(original.page,!focused,original.missing)
@@ -446,27 +420,25 @@ function viewer(host,attempt){
     current=page
     focused=!!(focus&&box&&current===original.page)
     paper.classList.toggle('focused',focused)
-    mode.hidden=!box&&current===original.page
+    mode.hidden=!defaultFocus||(!box&&current===original.page)
     mode.textContent=focused?'صفحهٔ کامل':box?'فقط سؤال':'صفحهٔ سؤال'
     mode.title=focused?'نمایش کل صفحهٔ دفترچه':'بازگشت به سؤال '+fa(original.printed)
-    const splitAt=examKey(attempt.field,original.year)?.secondAt
-    const splitPage=splitAt&&attempt.split&&!attempt.finished?file.starts.indexOf(splitAt)+1:0
-    const first=splitPage&&original.stage===1?splitPage:1
-    const last=splitPage&&original.stage===0?splitPage-1:file.starts.findLastIndex(n=>n>0)+1
+    const {first,last}=pageBounds()
     $('#backpage',host).disabled=page<=first
     $('#nextpage',host).disabled=page>=last
-    $('#pagenum',host).textContent=fa(page)+' از '+fa(last)
+    $('#pagenum',host).textContent='صفحهٔ '+fa(page)+' از '+fa(last)
+    onPageChange?.(file.sha256,page,first,last)
     if(missing){paper.innerHTML='<div class="empty">این سؤال در نسخهٔ موجود نیست و نمره ندارد.</div>';return}
     const source=file.sha256
     try {
-      // Adjacent questions on the same scan share a single rendered page.
       if(rendered?.source!==source||rendered.page!==page){
         rendered=null
         paper.innerHTML='<div class="loading">در حال نمایش صفحه…</div>'
         if(!pdfs.has(source))pdfs.set(source,loadPdf(source))
         const pdf=await pdfs.get(source)
         if(disposed||id!==run)return
-        const pg=await pdf.getPage(page)
+        const safePage=Math.min(page,pdf.numPages)
+        const pg=await pdf.getPage(safePage)
         if(disposed||id!==run)return
         const canvas=document.createElement('canvas')
         const viewport=pg.getViewport({scale:1850/pg.getViewport({scale:1}).width})
@@ -476,7 +448,7 @@ function viewer(host,attempt){
         await task.promise
         if(disposed||id!==run)return
         task=null
-        rendered={source,page,canvas}
+        rendered={source,page:safePage,canvas}
         pg.cleanup()
       }
       const canvas=document.createElement('canvas')
@@ -499,12 +471,11 @@ function viewer(host,attempt){
   }
   return {
     select(item){
-      if(original===item)return
-      const keepPage=!box&&!original?.missing&&!item.missing&&original?.source===item.source&&
-        current===item.page&&original.page===item.page&&rendered
+      if(original===item&&current===item.page&&file?.sha256===item.source)return
+      const samePage=!defaultFocus&&!original?.missing&&!item.missing&&original?.source===item.source&&
+        current===item.page&&rendered
       original=item
-      box=boundsFor(item)
-      if(!box&&keepPage)return
+      box=defaultFocus?boundsFor(item):null
       file=examKey(attempt.field,item.year)?.files.find(f=>f.sha256===item.source)
       if(!file){
         run++
@@ -514,8 +485,15 @@ function viewer(host,attempt){
         return
       }
       $('.pagebar',host).hidden=false
-      draw(item.page,true,item.missing)
+      if(samePage){
+        const {first,last}=pageBounds()
+        onPageChange?.(file.sha256,current,first,last)
+        return
+      }
+      draw(item.page,defaultFocus,item.missing)
     },
+    prevPage(){ $('#backpage',host)?.click() },
+    nextPage(){ $('#nextpage',host)?.click() },
     close(){
       disposed=true
       resize.disconnect()
@@ -533,10 +511,16 @@ function questionLabel(item) {
 export async function runExam(root){
   const s=state.session
   if(!s){go('history');return}
-  let filter='all',part=s.split&&Date.now()>=s.start+s.split*60000?1:0
+  let filter='page'
+  let part=s.split&&Date.now()>=s.start+s.split*60000?1:0
   const allowed=item=>!s.split||item.stage===part
   const partIndex=()=>s.items.findIndex(allowed)
-  if(!allowed(s.items[s.index]))s.index=partIndex()
+  if(!allowed(s.items[s.index]))s.index=Math.max(0,partIndex())
+
+  let curSource=s.items[s.index]?.source||''
+  let curPage=s.items[s.index]?.page||1
+  let curFirst=1, curLast=1
+
   root.innerHTML=`<div class="session">
    <div class="examhead">
     ${ib('x','خروج و ادامه در زمانی دیگر','id="leave"')}<strong>${esc(s.title)}</strong>
@@ -545,65 +529,136 @@ export async function runExam(root){
    </div>
    <div class="playarea">
     <div class="viewer"></div>
-    <aside class="answers panel">
-     <div id="selection"></div>
-     <div class="sheethead"><h3>پاسخ‌نامه</h3><span id="donecount"></span></div>
-     <div class="modes" id="filters">${[['all','همه'],['blank','نزده'],['flag','نشان‌دار']].map(([m,t])=>`<button data-filter="${m}" aria-pressed="${m===filter}">${t}</button>`).join('')}</div>
-     <div class="numbers"></div>
+    <aside class="answers panel bubble-pane">
+     <div class="sheethead">
+       <h3>پاسخ‌برگ ${s.split?'<small>دفترچهٔ '+fa(part+1)+'</small>':''}</h3>
+       <span id="donecount"></span>
+     </div>
+     <div class="modes" id="filters">
+       ${[['page','این صفحه'],['all','همه'],['blank','نزده'],['flag','نشان‌دار']].map(([m,t])=>`<button data-filter="${m}" aria-pressed="${m===filter}">${t}</button>`).join('')}
+     </div>
+     <div class="bubble-list" id="bubbleList"></div>
+     <div class="sheet-pager">
+       <button type="button" class="btn light" id="sheetPrev">${icon('chevron-right',16)} صفحهٔ قبل</button>
+       <span id="sheetPageInfo"></span>
+       <button type="button" class="btn light" id="sheetNext">صفحهٔ بعد ${icon('chevron-left',16)}</button>
+     </div>
     </aside>
    </div>
   </div>`
-  const v=viewer($('.viewer'),s)
-  function jump(i) {
-    if(!s.items[i]||!allowed(s.items[i]))return
-    s.index=i
-    update()
-  }
-  function update(){
-    if(!state.session)return
-    const i=s.index,x=s.items[i]
-    $('#selection').innerHTML=`
-      <div class="sheethead"><h2>سؤال ${fa(i+1)} <small>از ${fa(s.items.length)}</small></h2>
-       ${ib('flag','نشان‌گذاری برای مرور',`id="flag" aria-pressed="${!!s.flags[i]}"`)}</div>
-      <p class="hint">${questionLabel(x)} · ${esc(s.groups[x.group].name)}</p>
-      <div class="choices">${[1,2,3,4].map(n=>`<button data-choice="${n}" aria-label="گزینهٔ ${fa(n)}" aria-pressed="${s.answers[i]===n}" ${x.missing?'disabled':''}>${fa(n)}</button>`).join('')}</div>
-      <div class="navques"><button id="prev" ${i&&allowed(s.items[i-1])?'':'disabled'}>قبلی</button>
-       <button id="clear" ${s.answers[i]?'':'disabled'}>پاک کردن</button>
-       <button id="next" ${s.items[i+1]&&allowed(s.items[i+1])?'':'disabled'}>بعدی</button></div>`
-    $('#flag').onclick=()=>{s.flags[i]=!s.flags[i];update()}
-    $('#clear').onclick=()=>{delete s.answers[i];update()}
-    $('#prev').onclick=()=>jump(i-1)
-    $('#next').onclick=()=>jump(i+1)
-    $$('[data-choice]').forEach(btn=>btn.onclick=()=>{if(Date.now()>=s.end)return tick();s.answers[i]=Number(btn.dataset.choice);update()})
-    $('#donecount').textContent=fa(Object.keys(s.answers).length)+' پاسخ'+(s.split?' · دفترچهٔ '+fa(part+1):'')
-    $('.numbers').innerHTML=s.items.map((item,k)=>{
-      if(!allowed(item)||(filter==='blank'&&s.answers[k])||(filter==='flag'&&!s.flags[k]))return ''
-      return `<button data-index="${k}" class="${s.answers[k]?'answered':''} ${s.flags[k]?'flagged':''}" aria-current="${k===i}">${fa(k+1)}</button>`
-    }).join('')||'<p class="hint">سؤالی در این فهرست نیست.</p>'
-    $$('[data-index]').forEach(b=>b.onclick=()=>jump(+b.dataset.index))
-    const current=$('.numbers [aria-current=true]')
-    if(current){
-      const list=current.parentElement
-      list.scrollTop=Math.max(0,current.getBoundingClientRect().top-list.getBoundingClientRect().top+list.scrollTop-list.clientHeight/2)
+
+  const v=viewer($('.viewer'),s,{
+    defaultFocus:false,
+    onPageChange(source,page,first,last){
+      curSource=source
+      curPage=page
+      curFirst=first
+      curLast=last
+      // Keep s.index anchored to the first question on this page if any
+      const firstOnPage=s.items.findIndex(it=>allowed(it)&&it.source===source&&it.page===page)
+      if(firstOnPage>=0)s.index=firstOnPage
+      renderSheet()
     }
-    v.select(x)
-    save()
+  })
+
+  function renderSheet(){
+    if(!state.session)return
+    const allowedIndices=s.items.map((item,idx)=>({item,idx})).filter(({item})=>allowed(item))
+    const answeredTotal=allowedIndices.filter(({idx})=>s.answers[idx]).length
+    $('#donecount').textContent=`${fa(answeredTotal)} از ${fa(allowedIndices.length)} پاسخ`
+    $('#sheetPrev').disabled=curPage<=curFirst
+    $('#sheetNext').disabled=curPage>=curLast
+
+    let rows=allowedIndices
+    if(filter==='page')rows=allowedIndices.filter(({item})=>item.source===curSource&&item.page===curPage)
+    else if(filter==='blank')rows=allowedIndices.filter(({idx})=>!s.answers[idx])
+    else if(filter==='flag')rows=allowedIndices.filter(({idx})=>!!s.flags[idx])
+
+    const pageQuestionsCount=allowedIndices.filter(({item})=>item.source===curSource&&item.page===curPage).length
+    $('#sheetPageInfo').textContent=pageQuestionsCount?`${fa(pageQuestionsCount)} سؤال در این صفحه`:'جلد / راهنما'
+
+    const listEl=$('#bubbleList')
+    if(!rows.length){
+      if(filter==='page'){
+        const nextIdx=allowedIndices.find(({item})=>item.source===curSource&&item.page>curPage)?.idx
+        listEl.innerHTML=`<div class="bubble-empty">
+          <p>این صفحه شامل جلد یا راهنمای دفترچه است و سؤالی ندارد.</p>
+          ${nextIdx!==undefined?`<button type="button" class="btn" id="jumpFirstQ">رفتن به سؤال ${fa(s.items[nextIdx].printed)}</button>`:''}
+        </div>`
+        $('#jumpFirstQ',listEl)?.addEventListener('click',()=>{s.index=nextIdx;v.select(s.items[nextIdx])})
+      }else{
+        listEl.innerHTML='<p class="hint bubble-empty">سؤالی در این فهرست نیست.</p>'
+      }
+      return
+    }
+
+    let lastGroup=-1
+    listEl.innerHTML=rows.map(({item,idx})=>{
+      const onThisPage=item.source===curSource&&item.page===curPage
+      const ans=s.answers[idx]||0
+      const flagged=!!s.flags[idx]
+      let header=''
+      if(item.group!==lastGroup){
+        lastGroup=item.group
+        header=`<div class="bubble-sec">${esc(s.groups[item.group]?.name||'')}</div>`
+      }
+      return `${header}<div class="bubble-row ${onThisPage&&filter!=='page'?'on-page':''} ${ans?'has-ans':''}" data-row="${idx}">
+        <button type="button" class="q-num" data-jump="${idx}" title="رفتن به صفحهٔ ${fa(item.page)} دفترچه">
+          <span>${fa(item.printed)}</span>
+        </button>
+        <div class="q-opts">
+          ${[1,2,3,4].map(n=>`<button type="button" class="opt-b" data-q="${idx}" data-c="${n}" aria-label="سؤال ${fa(item.printed)} گزینهٔ ${fa(n)}" aria-pressed="${ans===n}" ${item.missing?'disabled':''}>${fa(n)}</button>`).join('')}
+        </div>
+        <button type="button" class="q-flag ${flagged?'on':''}" data-flag="${idx}" aria-label="نشان‌گذاری سؤال ${fa(item.printed)}" aria-pressed="${flagged}">${icon('flag',15)}</button>
+      </div>`
+    }).join('')
+
+    $$('[data-c]',listEl).forEach(btn=>btn.onclick=()=>{
+      if(Date.now()>=s.end)return tick()
+      const idx=+btn.dataset.q, choice=+btn.dataset.c
+      if(s.answers[idx]===choice)delete s.answers[idx]
+      else s.answers[idx]=choice
+      save()
+      renderSheet()
+    })
+    $$('[data-flag]',listEl).forEach(btn=>btn.onclick=()=>{
+      const idx=+btn.dataset.flag
+      s.flags[idx]=!s.flags[idx]
+      save()
+      renderSheet()
+    })
+    $$('[data-jump]',listEl).forEach(btn=>btn.onclick=()=>{
+      const idx=+btn.dataset.jump
+      s.index=idx
+      v.select(s.items[idx])
+    })
+
+    if(filter!=='page'){
+      const firstOnPage=$('.bubble-row.on-page',listEl)
+      firstOnPage?.scrollIntoView({block:'nearest'})
+    }else{
+      listEl.scrollTop=0
+    }
   }
+
   $$('[data-filter]').forEach(btn=>btn.onclick=()=>{
     filter=btn.dataset.filter
     $$('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)))
-    update()
+    renderSheet()
   })
+  $('#sheetPrev').onclick=()=>v.prevPage()
+  $('#sheetNext').onclick=()=>v.nextPage()
   $('#leave').onclick=()=>confirmBox('خروج موقت','پاسخ‌ها ذخیره شده‌اند و زمان‌سنج ادامه دارد.','خروج',()=>go('home'))
   $('#finish').onclick=()=>confirmBox('تحویل آزمون',fa(Object.keys(s.answers).length)+' پاسخ داده‌ای و '+fa(s.items.length-Object.keys(s.answers).length)+' سؤال بی‌پاسخ مانده است. بعد از تحویل، امکان تغییر پاسخ‌ها نیست.','تحویل و دیدن کارنامه',()=>go('report/'+finish(false)))
+
   const tick=()=>{
     if(!state.session)return
     const done=expire()
     if(done){go('report/'+done);return}
     if(s.split&&!part&&Date.now()>=s.start+s.split*60000){
       part=1
-      s.index=partIndex()
-      $('#filters button').click()
+      s.index=Math.max(0,partIndex())
+      v.select(s.items[s.index])
       toast('زمان دفترچهٔ اول تمام شد. دفترچهٔ دوم شروع شد.')
     }
     const left=(s.split&&!part?s.start+s.split*60000:s.end)-Date.now()
@@ -612,13 +667,11 @@ export async function runExam(root){
   }
   function shortcut(e){
     if($('#dialog').open||e.ctrlKey||e.altKey||e.metaKey)return
-    const key=latin(e.key)
-    if(/^[1-4]$/.test(key))$('[data-choice="'+key+'"]')?.click()
-    if(key==='ArrowLeft')$('#next')?.click()
-    if(key==='ArrowRight')$('#prev')?.click()
-    if(key==='Delete')$('#clear')?.click()
+    if(e.key==='ArrowLeft')v.nextPage()
+    if(e.key==='ArrowRight')v.prevPage()
   }
-  update()
+
+  v.select(s.items[s.index])
   tick()
   const timer=setInterval(tick,500)
   window.addEventListener('keydown',shortcut)
@@ -657,7 +710,7 @@ export function report(root,id){
    <div class="section"><h2>مرور پاسخ‌ها</h2><div class="actions">${mistakes.length&&!state.session?'<button class="btn" id="reviewwrong">تمرین غلط‌ها</button>':''}
    <select id="reviewfilter" aria-label="فیلتر پاسخ‌ها"><option value="">همه</option>${Object.entries(statusText).map(([v,t])=>option(v,t)).join('')}<option value="flag">نشان‌دار</option></select></div></div>
    <div class="review"><div class="panel" id="results"></div><div class="viewer"></div></div>`
-  const v=viewer($('.viewer'),s)
+  const v=viewer($('.viewer'),s,{defaultFocus:true})
   const draw=()=>{
     const f=$('#reviewfilter').value
     $('#results').innerHTML=s.items.map((x,i)=>{
