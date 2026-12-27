@@ -267,7 +267,7 @@ function home(){
       <div class="home-hero-copy">
         <span class="eyebrow">${icon('graduation-cap',15)} کنکور ارشد کامپیوتر (۱۲۷۷) و IT (۱۲۷۶)</span>
         <h1>${userName?`سلام ${esc(userName)}، آمادهٔ مطالعه هستی؟`:'امروز از کجا شروع می‌کنی؟'}</h1>
-        <p>همهٔ منابع دسته‌بندی‌شده، شبیه‌ساز تصادفی کنکور و فلش‌کارت‌های مرور فاصله‌دار در یک فضای یکپارچه.</p>
+        <p>همهٔ منابع دسته‌بندی‌شده، شبیه‌ساز دفترچهٔ کامل کنکور (۳۹ دوره) و فلش‌کارت‌های مرور فاصله‌دار در یک فضای یکپارچه.</p>
       </div>
       <div class="home-countdown">
         <strong>${fa(daysLeft)}</strong>
@@ -317,10 +317,10 @@ function home(){
 
       <section class="path exam-path">
         <a class="path-main" href="#${active?'session':'exam'}">
-          <div class="path-art"><img alt="" src="mock.svg" width="340" height="210"><span>${icon(active?'timer':'shuffle',15)}${active?'در حال برگزاری':'تصادفی و استاندارد'}</span></div>
+          <div class="path-art"><img alt="" src="mock.svg" width="340" height="210"><span>${icon(active?'timer':'scroll-text',15)}${active?'در حال برگزاری':'۳۹ دورهٔ کامل واقعی'}</span></div>
           <div class="path-copy">
             <h2>شبیه‌ساز کنکور</h2>
-            <p>${active?esc(active.title)+' · زمان هنوز در حال سپری شدن است.':'با یک کلیک یک کنکور واقعی و تصادفی (کامپیوتر یا IT) با زمان‌سنج، نمرهٔ منفی و کارنامهٔ تحلیلی بگیر.'}</p>
+            <p>${active?esc(active.title)+' · زمان هنوز در حال سپری شدن است.':'عین دفترچهٔ PDF واقعی کنکور (۱۳۸۳ تا ۱۴۰۵) کنار پاسخ‌برگ چندردیفه، با زمان‌سنج، نمرهٔ منفی و کارنامهٔ تحلیلی.'}</p>
             <b>${active?'ادامهٔ آزمون':'شروع شبیه‌سازی'} ${icon('chevron-left',18)}</b>
           </div>
         </a>
