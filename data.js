@@ -1,6 +1,5 @@
 import {initSync,privateFile,queue,pages,connection,stateRecordKey} from './sync.js'
 import {toast} from './ui.js'
-import {protectedBook,readBook,restoreShelf} from './shelf.js'
 
 const openDB=()=>new Promise((resolve,reject)=>{
   const req=indexedDB.open('darsyar-v1',1)
@@ -35,9 +34,11 @@ export async function init(){
   state.cards=state.cards||{}
   state.customCards=Array.isArray(state.customCards)?state.customCards:[]
   if(pages){
-    const isOwner=await transact('records','get','owner-key')
-    const local=await transact('records','get','bundle-count')
-    if(isOwner||local)Object.assign(catalog,await transact('records','get','library'))
+    const hasAuth=await transact('records','get','user-session')||await transact('records','get','owner-key')
+    if(hasAuth){
+      const cachedLib=await transact('records','get','library')
+      if(cachedLib)Object.assign(catalog,cachedLib)
+    }
     try{
       const {papers,keys,positions}=await json('exams/index.json')
       if(!Array.isArray(papers)||!Array.isArray(keys)||!keys.length)throw Error()
@@ -46,8 +47,6 @@ export async function init(){
     }catch{
       Object.assign(catalog,await transact('records','get','exams'))
     }
-    const unlocked=await restoreShelf(transact)
-    if(!isOwner&&!local)catalog.books=unlocked
   }
   else {
     const [library,keys,positions]=await Promise.all([json('catalog.json'),json('keys.json'),json('positions.json')])
@@ -106,39 +105,27 @@ export async function getBlob(id,key=false) {
     if(blob) return blob
   }
   const name=(key?'key-':'')+id.slice(0,16)+'.pdf'
-  const bundled=await transact('files','get','bundle/'+name)
-  if(bundled&&(!connection.active||await transact('records','get','original-bundle')))return bundled
   if(pages&&catalog.papers.some(p=>p.sha256===id)){
     const response=await fetch('exams/'+name)
     if(response.ok&&response.headers.get('content-type')?.includes('application/pdf'))return response.blob()
-    if(bundled)return bundled
     if(!connection.active)throw Error('دفترچه دریافت نشد. دوباره تلاش کن.')
   }
-  if(pages&&protectedBook(id)&&!connection.active&&!key)
-    return readBook(id,()=>toast('نسخهٔ اصلی در دسترس نبود. نسخهٔ سبک باز شد.'))
   if(connection.active){
     const target=(quality.lite?'lite-':'')+name
-    if(quality.lite&&bundled)return bundled
     if(recent.has(target)){
       const blob=recent.get(target)
       recent.delete(target)
       recent.set(target,blob)
       return blob
     }
-    try{
-      const blob=await privateFile(target)
-      if(!key&&!quality.lite&&(await sha(blob))!==id)throw Error('محتوای فایل با نسخهٔ اصلی تطابق ندارد.')
-      while(recent.size&&[...recent.values()].reduce((sum,f)=>sum+f.size,0)+blob.size>100*1024**2)
-        recent.delete(recent.keys().next().value)
-      recent.set(target,blob)
-      return blob
-    }catch(error){
-      if(!bundled)throw error
-      toast('نسخهٔ ذخیره‌شده در مرورگر باز شد.')
-      return bundled
-    }
+    const blob=await privateFile(target)
+    if(!key&&!quality.lite&&(await sha(blob))!==id)throw Error('محتوای فایل با نسخهٔ اصلی تطابق ندارد.')
+    while(recent.size&&[...recent.values()].reduce((sum,f)=>sum+f.size,0)+blob.size>100*1024**2)
+      recent.delete(recent.keys().next().value)
+    recent.set(target,blob)
+    return blob
   }
-  if(pages)throw Error('برای مطالعه، رمز کتابخانه را وارد کن.')
+  if(pages)throw Error('برای مطالعه ابتدا وارد حساب کاربری شو.')
   const r=await fetch('docs/'+name)
   if(!r.ok||r.headers.get('content-type')?.includes('html'))throw Error('برای باز کردن این فایل، نسخهٔ اصلی را از دستگاه وارد کنید.')
   return r.blob()

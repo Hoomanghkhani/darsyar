@@ -1,5 +1,4 @@
-import {shelf,unlockShelf,lockShelf} from './shelf.js'
-import {connect,connection,disconnect,sync,pages,queue,saveLibrary,registerUser,loginUser,logoutUser,createLocalProfile,switchLocalProfile,deleteLocalProfile} from './sync.js'
+import {connection,sync,pages,queue,registerUser,loginUser,logoutUser} from './sync.js'
 import {$,$$,icon,fa,latin,esc,norm,ib,option,go,toast,modal,confirmBox,date,download,fieldName} from './ui.js'
 import {init,state,save,catalog,books,getBlob,addFiles,transact,paperTitle,quality,setLite} from './data.js'
 import {openReader} from './reader.js'
@@ -13,7 +12,7 @@ const tabs=[
   ['exam','clipboard-list','شبیه‌ساز کنکور'],
   ['flashcards','layers-3','فلش‌کارت']
 ]
-let bundled=0,cleanup,routeId=0,previous='home',libQuery='',libSubcat='',libTab='subjects',limit=36
+let cleanup,routeId=0,previous='home',libQuery='',libSubcat='',libTab='subjects',limit=36
 
 // Natural Persian/English numeric sorting so فصل ۰۱ < فصل ۰۲ < فصل ۱۰
 const naturalCompare=(a,b)=>latin(a).localeCompare(latin(b),'fa',{numeric:true,sensitivity:'base'})
@@ -161,28 +160,100 @@ function upload() {
 
 function libraryGate(){
   root.innerHTML=`<div class="empty">${icon('files',34)}
-    <h2>دریافت دفترچه‌ها کامل نشد</h2>
-    <p>برای آزمون نیازی به رمز نیست. اتصال به سایت را بررسی کن.</p>
+    <h2>دریافت داده‌ها کامل نشد</h2>
+    <p>اتصال به اینترنت را بررسی کن و دوباره تلاش کن.</p>
     <button class="btn" id="retry">تلاش دوباره</button></div>`
   $('#retry').onclick=()=>location.reload()
 }
 
-const locked=()=>pages&&!catalog.books.length
-
 function daysToKonkoor(){
-  // 16 Ordibehesht 1406 = 2027-05-06
   const target=new Date('2027-05-06T08:00:00+03:30').getTime()
   return Math.max(0,Math.ceil((target-Date.now())/(24*60*60*1000)))
+}
+
+function authGate(){
+  let isRegister=false
+  document.body.classList.remove('full')
+  $('#header').innerHTML=''
+  root.className='wrap auth-wrap'
+
+  function draw(){
+    root.innerHTML=`
+      <section class="auth-gate panel">
+        <div class="auth-gate-brand">
+          <img src="logo.svg" width="54" height="54" alt="">
+          <div>
+            <h1>درس‌یار کنکور ۱۴۰۶</h1>
+            <span>ارشد مهندسی کامپیوتر (۱۲۷۷) و فناوری اطلاعات (۱۲۷۶)</span>
+          </div>
+        </div>
+        <p class="auth-gate-desc">برای مطالعهٔ منابع درسی، مرور فلش‌کارت‌ها و شرکت در شبیه‌ساز کنکور با ذخیرهٔ پیشرفت اختصاصی خودت، ابتدا وارد شو یا یک حساب بساز.</p>
+
+        <div class="modes auth-gate-tabs">
+          <button type="button" id="tabLogin" aria-pressed="${!isRegister}">ورود به حساب</button>
+          <button type="button" id="tabRegister" aria-pressed="${isRegister}">ساخت حساب جدید</button>
+        </div>
+
+        <form id="gateForm" class="auth-form">
+          <label>نام کاربری (انگلیسی)
+            <input id="gateUser" dir="ltr" autocomplete="username" placeholder="مثلاً: hooman" required minlength="3" maxlength="32">
+          </label>
+          ${isRegister?`<label>نام نمایشی (اختیاری)
+            <input id="gateName" autocomplete="name" placeholder="مثلاً: هومن" maxlength="60">
+          </label>`:''}
+          <label>رمز عبور
+            <input id="gatePass" type="password" dir="ltr" autocomplete="${isRegister?'new-password':'current-password'}" placeholder="حداقل ۶ کاراکتر" required minlength="6" maxlength="128">
+          </label>
+          <p class="hint auth-err" id="gateErr" role="alert"></p>
+          <button type="submit" class="btn auth-gate-btn" id="gateSubmit">
+            ${isRegister?'ساخت حساب و ورود به درس‌یار':'ورود به درس‌یار'} ${icon('chevron-left',18)}
+          </button>
+        </form>
+
+        <div class="auth-gate-perks">
+          <span>${icon('book-open-text',15)} ۳۴۰ کتاب و جزوهٔ دسته‌بندی‌شده</span>
+          <span>${icon('shuffle',15)} شبیه‌ساز تصادفی کنکور</span>
+          <span>${icon('layers-3',15)} فلش‌کارت هوشمند SM-2</span>
+        </div>
+      </section>
+    `
+    $('#tabLogin',root).onclick=()=>{isRegister=false;draw()}
+    $('#tabRegister',root).onclick=()=>{isRegister=true;draw()}
+    $('#gateForm',root).onsubmit=async e=>{
+      e.preventDefault()
+      const btn=$('#gateSubmit',root), err=$('#gateErr',root)
+      const prev=btn.innerHTML
+      btn.disabled=true
+      btn.textContent=isRegister?'در حال ساخت حساب و باز کردن کتابخانه…':'در حال ورود و بارگذاری کتابخانه…'
+      err.textContent=''
+      try{
+        const username=$('#gateUser',root).value
+        const password=$('#gatePass',root).value
+        if(isRegister){
+          await registerUser({username,password,displayName:$('#gateName',root)?.value||''})
+          toast('خوش آمدی! حساب تو ساخته شد و کتابخانه آماده است.')
+        }else{
+          await loginUser({username,password})
+          toast('خوش آمدی!')
+        }
+        render()
+      }catch(error){
+        err.textContent=error.message||'ارتباط با سرور برقرار نشد. اینترنت را بررسی کن.'
+        btn.innerHTML=prev
+        btn.disabled=false
+      }
+    }
+  }
+  draw()
 }
 
 function home(){
   const active=state.session
   const recent=recentBooks().find(b=>state.reading[b.id]?.time)
-  const secure=locked()
   const fc=flashcardStats()
   const readingCount=Object.keys(state.reading).length
   const examCount=state.history.length
-  const userName=connection.user?.displayName||(connection.profile&&connection.profile.id!=='default'?connection.profile.name:'')
+  const userName=connection.user?.displayName||''
   const daysLeft=daysToKonkoor()
 
   root.innerHTML=`
@@ -225,11 +296,11 @@ function home(){
     <div class="destinations tri">
       <section class="path study-path">
         <a class="path-main" href="#library">
-          <div class="path-art"><img alt="" src="lesson.svg" width="340" height="210"><span>${icon(secure?'lock-keyhole':'book-open',15)}${secure?'ورود با رمز':'۱۳ درس دسته‌بندی‌شده'}</span></div>
+          <div class="path-art"><img alt="" src="lesson.svg" width="340" height="210"><span>${icon('book-open',15)}۱۳ درس دسته‌بندی‌شده</span></div>
           <div class="path-copy">
             <h2>درس‌خوان</h2>
             <p>کتاب‌ها، جزوه‌های آموزشی و نکته و تست با دسته‌بندی تمیز درسی، هایلایت و یادداشت صفحه‌به‌صفحه.</p>
-            <b>${secure?'ورود به درس‌خوان':'باز کردن کتابخانه'} ${icon('chevron-left',18)}</b>
+            <b>باز کردن کتابخانه ${icon('chevron-left',18)}</b>
           </div>
         </a>
         <div class="path-foot">
@@ -280,46 +351,7 @@ function subnav(route){
     [['exam','shuffle','شبیه‌ساز کنکور'],['archive','files','آرشیو دفترچه‌ها'],['history','chart-no-axes-combined','کارنامه‌ها']]
   return `<nav class="subnav ${study?'study-sub':'exam-sub'}" aria-label="${study?'درس‌خوان':'شبیه‌ساز کنکور'}">
     ${links.map(([k,n,t])=>`<a href="#${k}" ${k===route||route==='report'&&k==='history'?'aria-current="page"':''}>${icon(n,17)}${t}</a>`).join('')}
-    ${study&&shelf.unlocked?'<button id="lockShelf">'+icon('lock-keyhole',17)+'قفل کتابخانه</button>':''}
     </nav>`
-}
-
-function signIn(){
-  root.innerHTML=`<section class="sign-in panel">
-    <img alt="" src="lesson.svg" width="270" height="167">
-    <h1>ورود به درس‌خوان</h1>
-    <p>برای دسترسی به کتاب‌ها و جزوه‌ها رمز کتابخانه را وارد کن.</p>
-    <form id="openShelf">
-      <label for="libraryPassword">رمز کتابخانه</label>
-      <input id="libraryPassword" type="password" dir="ltr" autocomplete="current-password" maxlength="160" required>
-      <label class="remember"><input id="remember" type="checkbox">این دستگاه را به خاطر بسپار</label>
-      <div role="alert" id="passError"></div>
-      <button class="btn" type="submit">ورود به کتابخانه ${icon('chevron-left',18)}</button>
-    </form>
-    <button class="link" id="ownPDF">${icon('file-up',17)}مطالعهٔ PDF شخصی</button>
-    ${books().length?'<button class="link" id="localOnly">فایل‌های این دستگاه</button>':''}
-    </section>`
-  const form=$('#openShelf'),input=$('#libraryPassword'),error=$('#passError')
-  $('#ownPDF').onclick=upload
-  if($('#localOnly'))$('#localOnly').onclick=()=>{libTab='added';library()}
-  form.onsubmit=async e=>{
-    e.preventDefault()
-    const submit=$('button[type=submit]',form)
-    const previousLabel=submit.innerHTML
-    submit.disabled=true
-    submit.textContent='در حال باز کردن…'
-    error.textContent=''
-    try{
-      catalog.books=await unlockShelf(input.value,$('#remember').checked)
-      input.value=''
-      libQuery=libSubcat=''
-      libTab='subjects'
-      if(root.contains(form))render()
-    }catch(err){
-      error.textContent=err.name==='TypeError'?'دریافت کتابخانه ممکن نشد. اتصال را بررسی کن.':err.message
-      input.select()
-    }finally{submit.innerHTML=previousLabel;submit.disabled=false}
-  }
 }
 
 function subjectStats(subject, allBooks){
@@ -423,8 +455,6 @@ function library(subjectParam=''){
       ${addButton()}
     </div>
 
-    ${locked()?`<button class="library-access" id="unlock">${icon('lock-keyhole',17)} ورود با رمز کتابخانه برای دسترسی به همهٔ منابع</button>`:''}
-
     <div class="lib-bar">
       <label class="search lib-search">${icon('search',19)}<input id="query" type="search" value="${esc(libQuery)}" placeholder="جستجوی فوری در همهٔ کتاب‌ها، جزوه‌ها و فصل‌ها…" aria-label="جستجوی کتاب"></label>
       <div class="chips lib-tabs">
@@ -435,21 +465,13 @@ function library(subjectParam=''){
       </div>
     </div>
 
-    ${shelf.unlocked&&!connection.active&&!bundled?`<label class="quality-choice"><input type="checkbox" id="originals"> دریافت کیفیت اصلی از Cloudflare</label>`:''}
-
     <div id="libContent"></div>
   `
   $('#upload').onclick=upload
-  if($('#unlock'))$('#unlock').onclick=()=>{libTab='subjects';render()}
-  if($('#originals')){
-    $('#originals').checked=shelf.originals
-    $('#originals').onchange=e=>shelf.originals=e.target.checked
-  }
 
   function paintHub(){
     const box=$('#libContent')
     const q=norm(libQuery)
-    // If user is searching OR selected reading/favorites/added, render flat filtered shelf
     if(q||libTab!=='subjects'){
       let list=recentBooks()
       if(libTab==='reading')list=list.filter(b=>state.reading[b.id])
@@ -466,7 +488,6 @@ function library(subjectParam=''){
       return
     }
 
-    // Subject Hub grouped into Konkoor 1406 buckets
     const groupsHtml=SUBJECT_GROUPS.map(grp=>{
       const subjects=(grp.id==='lang'?[...grp.subjects,...extraSubjects]:grp.subjects).filter(s=>existingSubjects.has(s))
       if(!subjects.length)return ''
@@ -505,7 +526,7 @@ function library(subjectParam=''){
         </div>
         <a class="btn" href="#read/${recent.id}">${icon('play',16)} ادامه</a>
       </div>`:''}
-      ${groupsHtml||'<div class="empty">هنوز منبعی در کتابخانه نیست. فایل PDF اضافه کن یا رمز کتابخانه را وارد کن.</div>'}
+      ${groupsHtml||'<div class="empty">در حال دریافت فهرست کتابخانه…</div>'}
     `
   }
 
@@ -542,17 +563,10 @@ function notes(){
 
 async function read(id,page,key=false){
   if(!key&&id.startsWith('key-')){id=id.slice(4);key=true}
-  if(locked()&&!catalog.papers.some(p=>p.sha256===id)&&!state.added[id]){
-    document.body.classList.remove('full')
-    root.className='wrap content'
-    signIn()
-    root.insertAdjacentHTML('beforeend','<a class="link" href="#library">بازگشت به درس‌خوان</a>')
-    return
-  }
   const book=books().find(b=>b.id===id)||catalog.papers.filter(p=>p.sha256===id).map(p=>({title:fa(paperTitle(p)),id,format:'pdf'}))[0]
-  if(!book)throw Error('فایل را دوباره از دستگاه وارد کنید.')
+  if(!book)throw Error('فایل پیدا نشد. صفحه را تازه کن یا دوباره وارد شو.')
   const startRoute=routeId
-  root.innerHTML='<div class="loading">در حال دریافت '+(connection.active&&!quality.lite?'نسخهٔ اصلی ':'')+'PDF…</div>'
+  root.innerHTML='<div class="loading">در حال دریافت PDF…</div>'
   const blob=await getBlob(id,key)
   if(startRoute!==routeId)return
   const recordId=key?'key-'+id:id
@@ -568,231 +582,53 @@ function statusLabel(){
   const badge=$('#syncStatus')
   if(badge){
     badge.textContent=connection.status
-    badge.title=connection.last?'آخرین همگام‌سازی '+new Date(connection.last).toLocaleString('fa-IR'):'وضعیت اتصال'
+    badge.title=connection.last?'آخرین همگام‌سازی '+new Date(connection.last).toLocaleString('fa-IR'):'وضعیت همگام‌سازی'
   }
   const pill=$('#accountPill')
   if(pill){
-    const active=connection.syncActive
-    const label=connection.user
-      ? connection.user.displayName
-      : connection.active
-        ? 'مالک'
-        : (connection.profile&&connection.profile.id!=='default'?connection.profile.name:'ورود / حساب')
-    pill.classList.toggle('linked',active)
+    const label=connection.user?.displayName||(connection.active?'حساب متصل':'حساب کاربری')
+    pill.classList.toggle('linked',connection.active)
     pill.title=connection.status
-    pill.innerHTML=`${icon(connection.user?'user':connection.active?'shield-check':'users',17)}<span>${esc(label)}</span>${active?'<i class="sync-dot"></i>':''}`
+    pill.innerHTML=`${icon('user',17)}<span>${esc(label)}</span>${connection.active?'<i class="sync-dot"></i>':''}`
   }
 }
 
-function accessPanel(defaultTab='account'){
-  let panelTab=defaultTab
-  const d=modal('حساب کاربری و همگام‌سازی','<div id="accModalBody"></div>')
-  function drawModal(){
-    const host=$('#accModalBody',d)
-    host.innerHTML=`
-      <div class="modes acc-tabs">
-        <button type="button" data-atab="account" aria-pressed="${panelTab==='account'}">${icon('user',15)} حساب ابری (رایگان)</button>
-        <button type="button" data-atab="profiles" aria-pressed="${panelTab==='profiles'}">${icon('users',15)} پروفایل محلی</button>
-        <button type="button" data-atab="owner" aria-pressed="${panelTab==='owner'}">${icon('lock-keyhole',15)} مالک و آفلاین</button>
+function accountPanel(){
+  const d=modal('حساب کاربری',`
+    <div class="user-card">
+      <div class="user-avatar">${icon('user',24)}</div>
+      <div>
+        <strong>${esc(connection.user?.displayName||'کاربر درس‌یار')}</strong>
+        ${connection.user?`<span dir="ltr">@${esc(connection.user.username)}</span>`:'<span>حالت محلی</span>'}
       </div>
-      <div class="access-state"><b>وضعیت همگام‌سازی</b><span id="syncStatus" role="status"></span></div>
-      ${panelTab==='account'?renderAccountTab():panelTab==='profiles'?renderProfilesTab():renderOwnerTab()}
-    `
-    statusLabel()
-    $$('[data-atab]',host).forEach(b=>b.onclick=()=>{panelTab=b.dataset.atab;drawModal()})
-    wireModalEvents(host)
+    </div>
+    <div class="access-state"><b>وضعیت همگام‌سازی</b><span id="syncStatus" role="status"></span></div>
+    ${connection.active?`
+      <label class="inline" style="margin-bottom:14px"><input id="lite" type="checkbox" ${quality.lite?'checked':''}> نسخهٔ سبک PDF (برای اینترنت کند)</label>
+      <div class="actions">
+        <button id="nowSync" class="btn">${icon('refresh-cw',16)} همگام‌سازی الان</button>
+        <button id="logoutBtn" class="btn outline">${icon('log-out',16)} خروج از حساب</button>
+      </div>`:`
+      <p class="hint">در حالت محلی هستی. داده‌ها در همین مرورگر ذخیره می‌شوند.</p>
+    `}
+  `)
+  statusLabel()
+  if(connection.active){
+    $('#lite',d).onchange=e=>setLite(e.target.checked)
+    $('#nowSync',d).onclick=async()=>{await sync();statusLabel();toast('همگام‌سازی انجام شد.')}
+    $('#logoutBtn',d).onclick=()=>confirmBox('خروج از حساب','از حساب کاربری خود خارج می‌شوی؟ اطلاعاتت روی سرور محفوظ است.','خروج',async()=>{
+      await logoutUser()
+      d.close()
+      render()
+    })
   }
-
-  function renderAccountTab(){
-    if(connection.user){
-      return `
-        <div class="user-card">
-          <div class="user-avatar">${icon('user',24)}</div>
-          <div>
-            <strong>${esc(connection.user.displayName)}</strong>
-            <span dir="ltr">@${esc(connection.user.username)}</span>
-          </div>
-        </div>
-        <p class="hint">پیشرفت مطالعه، یادداشت‌ها، کارنامه‌ها و فلش‌کارت‌های این حساب به‌صورت جداگانه روی Cloudflare D1 رایگان ذخیره و همگام‌سازی می‌شوند.</p>
-        <div class="actions">
-          <button id="nowSync" class="btn">${icon('refresh-cw',16)} همگام‌سازی الان</button>
-          <button id="logoutBtn" class="btn outline">${icon('log-out',16)} خروج از حساب</button>
-        </div>`
-    }
-    return `
-      <div class="auth-switch">
-        <button type="button" class="chip on" id="modeLogin">ورود</button>
-        <button type="button" class="chip" id="modeRegister">ساخت حساب جدید</button>
-      </div>
-      <form id="authForm" class="auth-form">
-        <label>نام کاربری (انگلیسی)<input id="authUser" dir="ltr" autocomplete="username" placeholder="مثلاً: hooman" required minlength="3" maxlength="32"></label>
-        <label id="nameWrap" hidden>نام نمایشی (اختیاری)<input id="authName" placeholder="مثلاً: هومن" maxlength="60"></label>
-        <label>رمز عبور<input id="authPass" type="password" dir="ltr" autocomplete="current-password" placeholder="حداقل ۶ کاراکتر" required minlength="6" maxlength="128"></label>
-        <label id="inviteWrap" hidden>کد دعوت (در صورت وجود)<input id="authInvite" dir="ltr" placeholder="اختیاری"></label>
-        <label id="migrateWrap" class="inline" hidden><input id="authMigrate" type="checkbox" checked> انتقال پیشرفت فعلی این دستگاه به حساب جدید</label>
-        <p class="hint auth-err" id="authMsg" role="alert"></p>
-        <button type="submit" class="btn" id="authSubmit">ورود به حساب</button>
-      </form>
-      <p class="hint">هر کاربر فضای پیشرفت، کارنامه و فلش‌کارت کاملاً جداگانه روی Cloudflare D1 رایگان دارد.</p>`
-  }
-
-  function renderProfilesTab(){
-    return `
-      <p class="hint">حتی بدون اینترنت یا حساب ابری، چند نفر می‌توانند روی همین مرورگر پروفایل و پیشرفت کاملاً جداگانه داشته باشند.</p>
-      <div class="profile-list">
-        ${connection.profiles.map(p=>`<div class="profile-row ${connection.profile?.id===p.id&&!connection.user?'active':''}">
-          <span>${icon('user',16)} ${esc(p.name)}</span>
-          <div class="actions">
-            ${connection.profile?.id===p.id&&!connection.user?'<span class="badge">فعال</span>':`<button class="btn light" data-switch="${esc(p.id)}">انتخاب</button>`}
-            ${p.id!=='default'?ib('trash-2','حذف پروفایل',`data-delprof="${esc(p.id)}"`):''}
-          </div>
-        </div>`).join('')}
-      </div>
-      <form id="newProfileForm" class="row-form">
-        <input id="newProfileName" placeholder="نام کاربر جدید (مثلاً: سارا)" maxlength="40" required>
-        <button class="btn" type="submit">${icon('plus',16)} ساخت پروفایل</button>
-      </form>`
-  }
-
-  function renderOwnerTab(){
-    return `
-      ${connection.active?`
-      <p>اتصال مالک فعال است. یادداشت‌ها، کارنامه‌ها و فلش‌کارت‌ها با فضای خصوصی Cloudflare همگام می‌شوند.</p>
-      <label class="inline"><input id="lite" type="checkbox" ${quality.lite?'checked':''}> نسخهٔ سبک PDF برای اینترنت کند</label>
-      <div class="actions"><button id="nowOwner" class="btn">${icon('refresh-cw',16)} همگام‌سازی</button><button id="disconnect" class="btn outline">قطع اتصال مالک</button></div>`:`
-      <p>برای دسترسی کامل مالک به فایل‌های خصوصی، فایل <bdi>darsyar-access.json</bdi> را انتخاب کن.</p>
-      <label class="picker btn">${icon('lock-keyhole',16)} انتخاب فایل اتصال مالک<input type="file" id="accessFile" accept=".json"></label>`}
-      <p class="hint" id="accessMessage" role="status"></p>
-      <details class="offline-box"><summary>استفاده از بستهٔ آفلاین (ZIP)</summary>
-        <p class="hint">برای ذخیرهٔ آفلاین PDFها در این مرورگر، فایل ZIP بسته را انتخاب کن.</p>
-        <div class="actions"><a target="_blank" rel="noopener" class="btn light" href="https://github.com/Hoomanghkhani/konkoor406/archive/refs/heads/main.zip">دریافت بستهٔ سبک</a>
-        <label class="btn outline picker">وارد کردن ZIP<input id="bundleFile" type="file" accept=".zip"></label></div>
-        <p id="bundleMessage" class="hint" role="status"></p>
-      </details>`
-  }
-
-  function wireModalEvents(host){
-    if(panelTab==='account'){
-      if(connection.user){
-        $('#nowSync',host).onclick=async()=>{await sync();statusLabel();toast('همگام‌سازی انجام شد.')}
-        $('#logoutBtn',host).onclick=async()=>{await logoutUser();drawModal();render();toast('از حساب خارج شدی.')}
-      }else{
-        let isReg=false
-        const setMode=reg=>{
-          isReg=reg
-          $('#modeLogin',host).classList.toggle('on',!reg)
-          $('#modeRegister',host).classList.toggle('on',reg)
-          $('#nameWrap',host).hidden=!reg
-          $('#inviteWrap',host).hidden=!reg
-          $('#migrateWrap',host).hidden=!reg
-          $('#authSubmit',host).textContent=reg?'ساخت حساب و ورود':'ورود به حساب'
-          $('#authMsg',host).textContent=''
-        }
-        $('#modeLogin',host).onclick=()=>setMode(false)
-        $('#modeRegister',host).onclick=()=>setMode(true)
-        $('#authForm',host).onsubmit=async e=>{
-          e.preventDefault()
-          const btn=$('#authSubmit',host), msg=$('#authMsg',host)
-          btn.disabled=true
-          msg.textContent='در حال ارتباط با سرور…'
-          try{
-            const username=$('#authUser',host).value
-            const password=$('#authPass',host).value
-            if(isReg){
-              await registerUser({
-                username,password,
-                displayName:$('#authName',host).value,
-                invite:$('#authInvite',host).value,
-                migrateCurrent:$('#authMigrate',host).checked
-              })
-              toast('حساب کاربری ساخته شد و همگام‌سازی فعال شد.')
-            }else{
-              await loginUser({username,password})
-              toast('با موفقیت وارد شدی.')
-            }
-            d.close()
-            render()
-          }catch(err){
-            msg.textContent=err.message||'ارتباط با سرور برقرار نشد.'
-          }finally{btn.disabled=false}
-        }
-      }
-    }else if(panelTab==='profiles'){
-      $$('[data-switch]',host).forEach(b=>b.onclick=async()=>{
-        try{
-          await switchLocalProfile(b.dataset.switch)
-          d.close();render();toast('پروفایل تغییر کرد.')
-        }catch(err){toast(err.message)}
-      })
-      $$('[data-delprof]',host).forEach(b=>b.onclick=()=>confirmBox('حذف پروفایل محلی','پیشرفت ذخیره‌شدهٔ این پروفایل محلی حذف می‌شود.','حذف',async()=>{
-        await deleteLocalProfile(b.dataset.delprof)
-        drawModal();render()
-      },true))
-      $('#newProfileForm',host).onsubmit=async e=>{
-        e.preventDefault()
-        try{
-          await createLocalProfile($('#newProfileName',host).value)
-          d.close();render();toast('پروفایل جدید ساخته و فعال شد.')
-        }catch(err){toast(err.message)}
-      }
-    }else{
-      const msg=$('#accessMessage',host)
-      if(connection.active){
-        $('#lite',host).onchange=e=>setLite(e.target.checked)
-        $('#nowOwner',host).onclick=async()=>{await sync();statusLabel()}
-        $('#disconnect',host).onclick=()=>confirmBox('قطع اتصال مالک','کلید از این مرورگر حذف می‌شود.','قطع اتصال',async()=>{
-          await disconnect()
-          if(pages&&!bundled){await transact('records','delete','library');if(!shelf.unlocked)catalog.books=[]}
-          drawModal();render()
-        })
-      }else{
-        $('#accessFile',host).onchange=async e=>{
-          const file=e.target.files[0]
-          if(!file)return
-          e.target.disabled=true
-          msg.textContent='در حال بررسی اتصال…'
-          try{
-            await connect(file)
-            if(d.contains(msg))d.close()
-            render();toast('اتصال مالک برقرار شد')
-          }catch(error){
-            msg.textContent=error instanceof SyntaxError?'این فایل، فایل اتصال درس‌یار نیست.':error.message
-          }finally{e.target.value='';e.target.disabled=false}
-        }
-      }
-      $('#bundleFile',host).onchange=async e=>{
-        const file=e.target.files[0]
-        if(!file)return
-        const hint=$('#bundleMessage',host)
-        e.target.disabled=true
-        hint.textContent='در حال بررسی فایل…'
-        try {
-          const {importBundle,readBundleCatalog}=await import('./bundle.js')
-          const index=await readBundleCatalog(file)
-          if(!index&&!catalog.books.length)throw Error('این بسته فهرست کتابخانه ندارد.')
-          const count=await importBundle(file,index||catalog,(name,blob)=>transact('files','put','bundle/'+name,blob),n=>{hint.textContent=fa(n)+' فایل وارد شد'})
-          if(index)await saveLibrary(index)
-          await transact('records','put','original-bundle',file.size>512*1024**2)
-          await transact('records','put','bundle-count',count)
-          bundled=count
-          if(d.contains(hint))d.close()
-          render();toast(fa(count)+' فایل برای مطالعه آماده شد')
-        }catch(error){hint.textContent=error.name==='QuotaExceededError'?'فضای مرورگر کافی نیست.':error.message}
-        finally{e.target.value='';e.target.disabled=false}
-      }
-    }
-  }
-  drawModal()
 }
 
 function settings(){
   const d=modal('پشتیبان و داده‌ها',`
-    <button class="link" id="accessSettings">${icon('users',18)} حساب کاربری و همگام‌سازی</button>
     <p>پشتیبان شامل یادداشت‌ها، منتخب‌ها، کارنامه‌ها و پیشرفت فلش‌کارت‌هاست.</p>
     <div class="actions"><button id="backup" class="btn">${icon('download')} دریافت پشتیبان</button>
-    <label class="btn light picker">${icon('upload')} بازیابی<input type="file" id="restore" accept=".json"></label></div>
-    <p><a class="link" target="_blank" rel="noopener" href="https://github.com/Hoomanghkhani/konkoor406/releases/tag/library-v1">${icon('external-link',17)} فایل‌های اصلی در مخزن خصوصی</a></p>`)
-  $('#accessSettings').onclick=()=>accessPanel('account')
+    <label class="btn light picker">${icon('upload')} بازیابی<input type="file" id="restore" accept=".json"></label></div>`)
   $('#backup').onclick=()=>download('darsyar-backup.json',JSON.stringify({
     version:1,reading:state.reading,favorites:state.favorites,history:state.history,cards:state.cards||{},customCards:state.customCards||[]
   }))
@@ -836,6 +672,11 @@ async function render(){
   cleanup?.()
   cleanup=null
   window.scrollTo(0,0)
+  // On the live site, every user must sign in or register first (no separate library password).
+  if(pages&&!connection.active){
+    authGate()
+    return
+  }
   const [route='home',a,b]=(location.hash.slice(1)||'home').split('/')
   if(!['read','session'].includes(route))previous=location.hash.slice(1)||'home'
   const full=['read','session'].includes(route)
@@ -846,17 +687,10 @@ async function render(){
    <nav class="main-nav" aria-label="بخش‌های اصلی">${tabs.map(([id,n,t])=>`<a href="#${id}" ${tab===id?'aria-current="page"':''}>${icon(n,18)}<span>${t}</span></a>`).join('')}</nav>
    <div class="utilities">
      <button type="button" class="account-pill" id="accountPill"></button>
-     ${ib('settings','پشتیبان و تنظیمات','id="settings"')}
+     ${ib('settings','پشتیبان و داده‌ها','id="settings"')}
    </div>
   </div>${['exam','library'].includes(tab)?subnav(route):''}`
-  if($('#lockShelf'))$('#lockShelf').onclick=async()=>{
-    await lockShelf()
-    if(!connection.active&&!bundled)catalog.books=[]
-    libQuery=libSubcat=''
-    libTab='subjects'
-    go('library')
-  }
-  if(!full){$('#settings').onclick=settings;$('#accountPill').onclick=()=>accessPanel('account');statusLabel()}
+  if(!full){$('#settings').onclick=settings;$('#accountPill').onclick=accountPanel;statusLabel()}
   root.className=full?'':'wrap content'
   root.innerHTML='<div class="loading">در حال بارگذاری…</div>'
   try {
@@ -864,7 +698,7 @@ async function render(){
     let done
     if(!catalog.keys.length&&(route==='archive'||(route==='exam'&&!state.session)))return libraryGate()
     switch(route){
-      case 'library':if(locked()&&!(libTab==='added'&&books().length))signIn();else library(a);break
+      case 'library':library(a);break
       case 'notes':notes();break
       case 'flashcards':renderFlashcards(root);break
       case 'archive':archive();break
@@ -879,25 +713,23 @@ async function render(){
     else done?.()
   }catch(error){
     if(current!==routeId)return
-    root.innerHTML=`<div class="empty">${esc(error.message)}<button class="btn" id="connectMissing">حساب کاربری و اتصال</button><a class="link" href="#home">بازگشت به خانه</a></div>`
-    $('#connectMissing').onclick=()=>accessPanel('owner')
+    root.innerHTML=`<div class="empty">${esc(error.message)}<a class="btn" href="#home">بازگشت به خانه</a></div>`
   }
 }
 
 try {
   await init()
-  bundled=await transact('records','get','bundle-count')||0
   window.addEventListener('connection-change',statusLabel)
-  window.addEventListener('access-needed',()=>accessPanel('owner'))
+  window.addEventListener('access-needed',()=>{if(pages&&!connection.active)render();else accountPanel()})
   window.addEventListener('study-updated',()=>{
-    if(!$('#dialog').open&&['','#home','#notes','#library','#history','#flashcards'].includes(location.hash))render()
+    if(!$('#dialog').open&&(pages&&!connection.active||['','#home','#notes','#library','#history','#flashcards'].includes(location.hash)))render()
   })
   $('#dialog').addEventListener('close',()=>queue(400))
   window.addEventListener('hashchange',render)
   await render()
   setInterval(()=>{if(!document.body.classList.contains('full')&&expire())render()},1000)
 } catch(error) {
-  root.innerHTML='<div class="empty">کتابخانه باز نشد. اتصال و دسترسی مرورگر به ذخیره‌سازی را بررسی کن.<button class="btn" id="retry">تلاش مجدد</button></div>'
+  root.innerHTML='<div class="empty">برنامه باز نشد. اتصال و دسترسی مرورگر به ذخیره‌سازی را بررسی کن.<button class="btn" id="retry">تلاش مجدد</button></div>'
   $('#retry').onclick=()=>location.reload()
   console.error(error)
 }

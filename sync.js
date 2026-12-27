@@ -2,16 +2,14 @@ import {endpoint} from './config.js'
 import {merge,snapshot} from './merge.js'
 import {toast} from './ui.js'
 
-let state,store,library,access='',userSession=null,activeProfileId='default',localProfiles=[],base=snapshot(),timer,running,retry=false,generation=0
+let state,store,library,access='',userSession=null,base=snapshot(),timer,running,retry=false,generation=0
 let known=new Set()
 
 export const connection={
-  active:false,      // true when owner-key is active (private /v1/docs/* access)
-  syncActive:false,  // true when cloud sync is active (either owner-key or user account)
-  mode:'local',      // 'owner' | 'user' | 'local'
+  active:false,      // true when logged in (user session or owner-key) — enables /v1/docs/* & /v1/state
+  syncActive:false,
+  mode:'local',      // 'user' | 'owner' | 'local'
   user:null,         // {id, username, displayName} | null
-  profile:null,      // active local profile {id, name} when mode === 'local'
-  profiles:[],       // list of local profiles
   status:'محلی',
   last:0
 }
@@ -19,13 +17,13 @@ export const pages=location.hostname.endsWith('.github.io')||document.documentEl
 
 export const stateRecordKey=()=>userSession?.user?.id
   ? 'state:user:'+userSession.user.id
-  : (activeProfileId&&activeProfileId!=='default' ? 'state:local:'+activeProfileId : 'state')
+  : 'state'
 
 const baseRecordKey=()=>userSession?.user?.id
   ? 'sync-base:user:'+userSession.user.id
   : 'sync-base'
 
-const syncToken=()=>access||userSession?.token||''
+const syncToken=()=>userSession?.token||access||''
 
 const blankState=()=>({reading:{},favorites:[],added:{},history:[],session:null,cards:{},customCards:[]})
 
@@ -44,12 +42,11 @@ function resetStateInPlace(next){
 }
 
 const update=status=>{
-  connection.active=!!access
-  connection.syncActive=!!(access||userSession?.token)
-  connection.mode=access?'owner':userSession?.token?'user':'local'
+  const authed=!!(userSession?.token||access)
+  connection.active=authed
+  connection.syncActive=authed
+  connection.mode=userSession?.token?'user':access?'owner':'local'
   connection.user=userSession?.user||null
-  connection.profiles=[...localProfiles]
-  connection.profile=localProfiles.find(p=>p.id===activeProfileId)||null
   connection.status=status
   window.dispatchEvent(new Event('connection-change'))
 }
@@ -58,7 +55,7 @@ async function request(path,options={},token=syncToken()) {
   const headers={...options.headers}
   if(token)headers.Authorization='Bearer '+token
   else if(!path.startsWith('/v1/auth/login')&&!path.startsWith('/v1/auth/register'))
-    throw Error('برای همگام‌سازی، وارد حساب کاربری شو یا فایل اتصال را انتخاب کن.')
+    throw Error('برای ادامه ابتدا وارد حساب کاربری شو.')
   const r=await fetch(endpoint+path,{
     ...options,cache:'no-store',credentials:'omit',redirect:'error',
     signal:options.signal||AbortSignal.timeout(path.startsWith('/v1/docs/')?180000:22000),
@@ -68,7 +65,7 @@ async function request(path,options={},token=syncToken()) {
     let code=''
     try{code=(await r.clone().json())?.error||''}catch{}
     const messages={
-      401:code==='invalid_credentials'?'نام کاربری یا رمز عبور درست نیست.':'نشست کاربری معتبر نیست. دوباره وارد شو.',
+      401:code==='invalid_credentials'?'نام کاربری یا رمز عبور درست نیست.':'نشست کاربری منقضی شده؛ دوباره وارد شو.',
       403:code==='invite_required'?'کد دعوت معتبر نیست.':'آدرس سایت مجاز نیست.',
       409:code==='username_taken'?'این نام کاربری قبلاً ثبت شده است.':'تضاد نسخه رخ داد.',
       413:'حجم داده از سقف همگام‌سازی بیشتر است. پشتیبان محلی بگیر.',
@@ -84,13 +81,12 @@ async function request(path,options={},token=syncToken()) {
 
 export async function privateFile(name){
   if(!/^(?:lite-)?(?:key-)?[a-f0-9]{16}\.pdf$/.test(name))throw Error('نام فایل معتبر نیست.')
-  const r=await request('/v1/docs/'+name,{},access)
+  const r=await request('/v1/docs/'+name,{},syncToken())
   if(!r.headers.get('content-type')?.includes('application/pdf'))throw Error('کتاب پیدا نشد.')
   return r.blob()
 }
 
 function outbound(){
-  // Filenames and annotations on arbitrary user imports stay on this device.
   const data=snapshot(state)
   for(const key of Object.keys(data.reading))if(!known.has(key))delete data.reading[key]
   data.favorites=data.favorites.filter(id=>known.has(id))
@@ -123,7 +119,6 @@ async function exchange(version){
     const ours=outbound()
     const {data,conflicts}=merge(base,ours,remote.data)
     const changesHere=!equal(data,ours)
-    // An open reader keeps references to its own page data and may be drawing.
     if(changesHere&&activeView()){
       update('پس از بستن صفحهٔ جاری همگام می‌شود')
       return
@@ -162,11 +157,21 @@ export function queue(ms=1500){
 export async function sync(){
   const token=syncToken()
   if(!token)return
-  if(access&&!userSession&&!known.size)return
   if(running){retry=true;return running}
   const version=generation
-  running=exchange(version).catch(e=>{
+  running=exchange(version).catch(async e=>{
     if(version===generation){
+      if(e.status===401&&userSession){
+        userSession=null
+        await store('records','delete','user-session')
+        if(pages){
+          await store('records','delete','library')
+          library.books=[]
+        }
+        update('نیاز به ورود دوباره')
+        window.dispatchEvent(new Event('study-updated'))
+        return
+      }
       update(e.status===401?'نیاز به ورود دوباره':e.status===400||e.status===413?e.message:'در انتظار اتصال مجدد')
       if(e.status!==400&&e.status!==413&&e.status!==401)queue(60000)
     }
@@ -189,66 +194,37 @@ export async function saveLibrary(data){
   indexLibrary()
 }
 
-export async function connect(file) {
-  if(file.size>1024)throw Error('فایل اتصال معتبر نیست.')
-  const obj=JSON.parse(await file.text())
-  if(obj.version!==1||!/^[a-f0-9]{64}$/.test(obj.access))throw Error('فایل اتصال معتبر نیست.')
-  const data=await (await request('/v1/library',{signal:AbortSignal.timeout(22000)},obj.access)).json()
+async function fetchUserLibrary(token){
+  const data=await (await request('/v1/library',{signal:AbortSignal.timeout(22000)},token)).json()
   await saveLibrary(data)
-  await store('records','put','owner-key',obj.access)
-  userSession=null
-  await store('records','delete','user-session')
-  const ownerState=await store('records','get','state')
-  resetStateInPlace(ownerState)
-  const prior=await store('records','get','sync-base')
-  base=prior?.data?snapshot(prior.data):snapshot()
-  connection.last=prior?.last||0
-  generation++
-  access=obj.access
-  update('متصل')
-  window.dispatchEvent(new Event('study-updated'))
-  queue(50)
 }
 
-export async function disconnect(){
+async function activateUserSession(session){
   generation++
   clearTimeout(timer)
-  access=''
-  await store('records','delete','owner-key')
-  update(userSession?'متصل':'محلی')
-}
-
-async function activateUserSession(session, migrateCurrent=false){
-  const carry=migrateCurrent?snapshot(state):null
-  generation++
-  clearTimeout(timer)
+  // Load full catalog immediately so logged-in user has access to all books with no separate password.
+  if(pages||!library.books.length){
+    await fetchUserLibrary(session.token)
+  }
   userSession=session
   await store('records','put','user-session',session)
   const saved=await store('records','get',stateRecordKey())
-  if(saved){
-    resetStateInPlace(saved)
-  }else if(carry){
-    resetStateInPlace({...blankState(),...carry,added:state.added})
-    await store('records','put',stateRecordKey(),state)
-  }else{
-    resetStateInPlace(blankState())
-  }
+  resetStateInPlace(saved||blankState())
   const prior=await store('records','get',baseRecordKey())
   base=prior?.data?snapshot(prior.data):snapshot()
   connection.last=prior?.last||0
   update('در حال همگام‌سازی')
+  await sync()
   window.dispatchEvent(new Event('study-updated'))
-  queue(50)
 }
 
-export async function registerUser({username,password,displayName='',invite='',migrateCurrent=true}){
+export async function registerUser({username,password,displayName=''}){
   const body={username:username.trim(),password}
   if(displayName.trim())body.displayName=displayName.trim()
-  if(invite.trim())body.invite=invite.trim()
   const res=await (await request('/v1/auth/register',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
   },'')).json()
-  await activateUserSession({token:res.token,user:res.user},migrateCurrent)
+  await activateUserSession({token:res.token,user:res.user})
   return res.user
 }
 
@@ -257,7 +233,7 @@ export async function loginUser({username,password}){
     method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({username:username.trim(),password})
   },'')).json()
-  await activateUserSession({token:res.token,user:res.user},false)
+  await activateUserSession({token:res.token,user:res.user})
   return res.user
 }
 
@@ -269,50 +245,19 @@ export async function logoutUser(){
     request('/v1/auth/logout',{method:'POST'},token).catch(()=>{})
   }
   userSession=null
+  access=''
   await store('records','delete','user-session')
-  const local=await store('records','get',stateRecordKey())
-  resetStateInPlace(local)
-  const prior=await store('records','get','sync-base')
-  base=prior?.data?snapshot(prior.data):snapshot()
-  connection.last=prior?.last||0
-  update(access?'متصل':'محلی')
+  await store('records','delete','owner-key')
+  if(pages){
+    await store('records','delete','library')
+    library.books=[]
+    indexLibrary()
+  }
+  resetStateInPlace(blankState())
+  base=snapshot()
+  connection.last=0
+  update('محلی')
   window.dispatchEvent(new Event('study-updated'))
-}
-
-async function ensureProfiles(){
-  const saved=await store('records','get','local-profiles')
-  localProfiles=Array.isArray(saved)&&saved.length?saved:[{id:'default',name:'کاربر اصلی'}]
-  const current=await store('records','get','active-profile')
-  activeProfileId=localProfiles.some(p=>p.id===current)?current:'default'
-}
-
-export async function createLocalProfile(name){
-  const clean=name.trim()
-  if(!clean)throw Error('نام پروفایل را وارد کن.')
-  const id='p_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)
-  localProfiles.push({id,name:clean})
-  await store('records','put','local-profiles',localProfiles)
-  await switchLocalProfile(id)
-}
-
-export async function switchLocalProfile(id){
-  if(userSession)throw Error('ابتدا از حساب ابری خارج شو.')
-  if(!localProfiles.some(p=>p.id===id))return
-  activeProfileId=id
-  await store('records','put','active-profile',id)
-  const saved=await store('records','get',stateRecordKey())
-  resetStateInPlace(saved)
-  update(access?'متصل':'محلی')
-  window.dispatchEvent(new Event('study-updated'))
-}
-
-export async function deleteLocalProfile(id){
-  if(id==='default')throw Error('پروفایل اصلی قابل حذف نیست.')
-  localProfiles=localProfiles.filter(p=>p.id!==id)
-  await store('records','put','local-profiles',localProfiles)
-  await store('records','delete','state:local:'+id)
-  if(activeProfileId===id)await switchLocalProfile('default')
-  else update(connection.status)
 }
 
 export async function initSync(current,catalog,transact){
@@ -320,12 +265,19 @@ export async function initSync(current,catalog,transact){
   store=transact
   library=catalog
   indexLibrary()
-  await ensureProfiles()
   access=await store('records','get','owner-key')||''
   userSession=await store('records','get','user-session')||null
-  if(access&&!known.size){
-    try {await saveLibrary(await (await request('/v1/library',{},access)).json())}
-    catch {access=''}
+  const token=syncToken()
+  if(token&&(!library.books.length||!known.size)){
+    try {await fetchUserLibrary(token)}
+    catch(e){
+      if(e.status===401){
+        userSession=null
+        access=''
+        await store('records','delete','user-session')
+        await store('records','delete','owner-key')
+      }
+    }
   }
   const activeSaved=await store('records','get',stateRecordKey())
   if(activeSaved)resetStateInPlace(activeSaved)
