@@ -11,6 +11,7 @@
 }
 .account-pill:hover{border-color:var(--accent);background:var(--mint);color:var(--deep)}
 .account-pill.linked{background:var(--mint);border-color:#b6dfd5;color:var(--deep)}
+.account-pill span{display:inline!important;font-size:.86rem;color:inherit}
 .sync-dot{width:8px;height:8px;border-radius:50%;background:#13a163;flex:none}
 
 /* Subnav */
@@ -226,18 +227,53 @@
   .subject-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sim-cards,.sim-quick-row{grid-template-columns:1fr}
 }
+@media(max-width:760px){
+  .advanced-exam{padding:14px 15px}
+  .advanced-exam .setup{grid-template-columns:1fr}
+  .advanced-exam .adv-right{padding:14px}
+}
 @media(max-width:700px){
-  .home-hero{flex-direction:column;align-items:stretch;padding:20px}
-  .home-countdown{display:flex;align-items:center;justify-content:space-between;padding:12px 18px}
-  .home-countdown strong{font-size:1.55rem}
-  .home-telemetry{grid-template-columns:1fr;gap:10px}
-  .continue-bar{flex-direction:column;align-items:stretch}
+  .home-hero{flex-direction:column;align-items:stretch;padding:18px 18px;border-radius:18px;gap:14px}
+  .home-countdown{display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-radius:14px}
+  .home-countdown strong{font-size:1.5rem}
+  .home-telemetry{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}
+  .tele-card{flex-direction:column;align-items:center;text-align:center;gap:6px;padding:12px 8px;border-radius:14px}
+  .tele-card strong{font-size:1.15rem}
+  .tele-card span{font-size:.72rem;line-height:1.45}
+  .tele-ic{width:36px;height:36px;border-radius:10px}
+  .continue-bar{flex-direction:column;align-items:stretch;padding:14px 16px;gap:12px}
   .continue-bar .btn{width:100%}
-  .subject-grid{grid-template-columns:1fr}
-  .sub-controls{flex-direction:column;align-items:stretch}
-  .sub-search{max-width:none}
-  .account-pill span{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .head nav a{flex-direction:column;font-size:.74rem;gap:3px}
-  .subnav{gap:4px;padding:8px 6px}.subnav a,.subnav button{gap:4px;font-size:.82rem;padding:7px}
-  .sign-in{margin:4px auto;padding:18px 23px}
+  .path{border-radius:18px}
+  .path-art{min-height:138px;padding:12px 0 8px}
+  .path-art img{max-width:56%}
+  .fc-art-graphic{width:76px;height:76px;border-radius:20px}
+  .path-copy{padding:16px 18px 18px}
+  .path-copy h2{font-size:1.2rem}
+  .path-copy b{width:100%}
+  .path-foot{margin:0 16px;min-height:48px}
+  .subject-grid{grid-template-columns:1fr;gap:12px}
+  .subject-card{padding:15px 16px;border-radius:15px}
+  .sub-banner{padding:16px;border-radius:16px}
+  .sub-banner-main{gap:12px}
+  .sub-banner-main h1{font-size:1.22rem}
+  .sub-controls{flex-direction:column;align-items:stretch;gap:10px}
+  .sub-search{max-width:none;min-width:0}
+  .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:4px;margin-inline:-4px;padding-inline:4px}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:none;font-size:.82rem;padding:6px 12px}
+  .sim-card{padding:18px 16px;border-radius:18px}
+  .sim-card h2{font-size:1.14rem}
+  .sim-specs{gap:6px}
+  .sim-specs span{font-size:.77rem;padding:4px 8px}
+  .sim-quick{padding:14px}
+  .account-pill{height:36px;padding:0 10px;gap:6px}
+  .account-pill span{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem}
+  .head nav a{flex-direction:column;font-size:.73rem;gap:3px}
+  .subnav{gap:4px;padding:8px 6px;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
+  .subnav::-webkit-scrollbar{display:none}
+  .subnav a,.subnav button{gap:4px;font-size:.82rem;padding:7px 10px;flex:none}
+  .auth-wrap{padding:16px 0}
+  .auth-gate{padding:22px 18px;border-radius:20px}
+  .auth-gate-brand h1{font-size:1.25rem}
+  .auth-gate-brand img{width:44px;height:44px}
 }

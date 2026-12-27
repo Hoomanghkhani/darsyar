@@ -17,7 +17,7 @@
 .fc-stat.ok strong{color:#157f4b}
 
 .fc-chips{margin-bottom:18px}
-.fc-deck-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}
+.fc-deck-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px}
 .card{background:white;border:1px solid var(--edge);border-radius:18px;box-shadow:var(--shadow);padding:20px}
 .fc-deck{display:flex;flex-direction:column;gap:12px;transition:transform .18s,box-shadow .18s,border-color .18s}
 .fc-deck:hover{transform:translateY(-2px);border-color:#b2d7ce;box-shadow:0 8px 22px #1a404a12}
@@ -122,14 +122,35 @@
 .fc-form textarea{resize:vertical}
 
 @media(max-width:840px){
-  .fc-hero{grid-template-columns:1fr;padding:20px}
+  .fc-hero{grid-template-columns:1fr;padding:18px;border-radius:18px;gap:16px}
   .fc-list{grid-template-columns:1fr}
 }
 @media(max-width:600px){
-  .fc-card{min-height:300px}
-  .fc-face{padding:18px 18px}
-  .fc-body{font-size:1rem}
-  .fc-rate-bar{grid-template-columns:repeat(2,1fr);gap:9px}
+  .fc-hero .actions{gap:8px}
+  .fc-hero .actions .btn:first-child{flex:1 0 100%}
+  .fc-hero .actions .btn:not(:first-child){flex:1;min-width:0;font-size:.84rem;padding:8px 10px}
+  .fc-hero-stats{gap:8px}
+  .fc-stat{padding:11px 12px;border-radius:13px}
+  .fc-stat strong{font-size:1.3rem}
+  .fc-deck{padding:16px}
+  .fc-deck-actions{gap:8px}
+  .fc-deck-actions .btn{font-size:.83rem;padding:6px 8px}
+  .fc-study-top{gap:8px}
+  .fc-study-top .btn{min-height:36px;padding:5px 10px;font-size:.82rem}
+  .fc-study-title{order:3;flex-basis:100%;text-align:right;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .fc-study-title strong{font-size:.94rem}
+  .fc-study-title span{font-size:.77rem}
+  .fc-card{min-height:290px}
+  .fc-face{padding:16px;border-radius:18px}
+  .fc-body{font-size:.98rem;line-height:1.95;max-height:200px}
+  .fc-answer{font-size:.94rem}
+  .fc-reveal-btn{width:100%;min-width:0}
+  .fc-reveal-btn kbd,.fc-rate kbd{display:none}
+  .fc-rate-bar{grid-template-columns:repeat(2,1fr);gap:8px}
+  .fc-rate{padding:11px 6px}
   .fc-form .row{grid-template-columns:1fr}
-  .fc-done-stats{grid-template-columns:1fr}
+  .fc-done{padding:24px 16px}
+  .fc-done-stats{gap:8px}
+  .fc-done-stats div{padding:10px 6px}
+  .fc-done-stats strong{font-size:1.15rem}
 }
