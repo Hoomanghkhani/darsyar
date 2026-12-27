@@ -19,9 +19,9 @@ const naturalCompare=(a,b)=>latin(a).localeCompare(latin(b),'fa',{numeric:true,s
 
 const topics=[
   [/برنامه/,'code-xml','C++','teal'],[/سیستم/,'cpu','OS','blue'],[/داده و طراحی/,'git-fork','DS','amber'],[/پایگاه/,'database','DB','purple'],
-  [/شبکه/,'network','NET','rose'],[/زبان انگلیسی/,'languages','EN','blue'],[/گسسته/,'sigma','DM','purple'],
+  [/شبکه/,'network','NET','rose'],[/نرم‌افزار/,'layers-3','SE','blue'],[/زبان انگلیسی/,'languages','EN','blue'],[/گسسته/,'sigma','DM','purple'],
   [/هوش/,'brain-circuit','AI','teal'],[/آمار/,'chart-column-big','STAT','blue'],[/معماری/,'server','CA','amber'],
-  [/منطقی/,'blocks','LD','rose'],[/نظریه/,'shapes','FL','blue'],[/جبر/,'variable','LA','teal']
+  [/منطقی/,'blocks','LD','rose'],[/نظریه/,'shapes','FL','blue'],[/جبر/,'variable','LA','teal'],[/ریاضی عمومی/,'calculator','CALC','amber']
 ]
 const topicOf=subject=>topics.find(([test])=>test.test(subject||''))||[null,'book-open-text','PDF','teal']
 
@@ -31,7 +31,7 @@ const SUBJECT_GROUPS=[
     id:'shared',
     title:'دروس تخصصی مشترک (کامپیوتر و IT)',
     desc:'هستهٔ اصلی با بیشترین همپوشانی و ضریب در هر دو رشته',
-    subjects:['مبانی برنامه‌سازی','ساختمان داده و طراحی الگوریتم','سیستم‌عامل','شبکه‌های کامپیوتری','پایگاه داده','هوش مصنوعی']
+    subjects:['مبانی برنامه‌سازی','ساختمان داده و طراحی الگوریتم','سیستم‌عامل','شبکه‌های کامپیوتری','پایگاه داده','هوش مصنوعی','مهندسی نرم‌افزار']
   },
   {
     id:'ce',
@@ -42,8 +42,8 @@ const SUBJECT_GROUPS=[
   {
     id:'math',
     title:'ریاضیات پایه و مهندسی',
-    desc:'ریاضیات گسسته، آمار و احتمال مهندسی و جبر خطی',
-    subjects:['ریاضیات گسسته','آمار و احتمال مهندسی','جبر خطی']
+    desc:'ریاضیات گسسته، آمار و احتمال، ریاضی عمومی و جبر خطی',
+    subjects:['ریاضیات گسسته','آمار و احتمال مهندسی','ریاضی عمومی','جبر خطی']
   },
   {
     id:'lang',
@@ -56,6 +56,9 @@ const SUBJECT_GROUPS=[
 const SUBCAT_ORDER=[
   'کتاب و مرجع اصلی',
   'جزوهٔ آموزشی',
+  'یادگیری ماشین (شریف)',
+  'اسلایدهای پرسمن (شریف)',
+  'ریاضی ۲ (حل‌شده)',
   'آموزش وریلاگ',
   'اسلاید دانشگاه',
   'نکته و تست',
@@ -71,6 +74,9 @@ function subcategoryOf(b){
   const parts=(b.path||'').split('/')
   if(parts.length<=2)return 'کتاب و مرجع اصلی'
   const folders=parts.slice(1,-1).join(' / ')
+  if(folders.includes('یادگیری ماشین'))return 'یادگیری ماشین (شریف)'
+  if(folders.includes('پرسمن'))return 'اسلایدهای پرسمن (شریف)'
+  if(folders.includes('ریاضی ۲'))return 'ریاضی ۲ (حل‌شده)'
   if(folders.includes('جمع‌بندی'))return 'جمع‌بندی'
   if(folders.includes('وریلاگ'))return 'آموزش وریلاگ'
   if(folders.includes('اسلاید'))return 'اسلاید دانشگاه'
@@ -211,8 +217,8 @@ function authGate(){
         </form>
 
         <div class="auth-gate-perks">
-          <span>${icon('book-open-text',15)} ۳۴۰ کتاب و جزوهٔ دسته‌بندی‌شده</span>
-          <span>${icon('shuffle',15)} شبیه‌ساز تصادفی کنکور</span>
+          <span>${icon('book-open-text',15)} ۳۶۸ کتاب و جزوهٔ دسته‌بندی‌شده</span>
+          <span>${icon('scroll-text',15)} شبیه‌ساز دفترچهٔ کامل کنکور</span>
           <span>${icon('layers-3',15)} فلش‌کارت هوشمند SM-2</span>
         </div>
       </section>
@@ -296,7 +302,7 @@ function home(){
     <div class="destinations tri">
       <section class="path study-path">
         <a class="path-main" href="#library">
-          <div class="path-art"><img alt="" src="lesson.svg" width="340" height="210"><span>${icon('book-open',15)}۱۳ درس دسته‌بندی‌شده</span></div>
+          <div class="path-art"><img alt="" src="lesson.svg" width="340" height="210"><span>${icon('book-open',15)}${fa(new Set(books().map(b=>b.subject)).size||15)} درس دسته‌بندی‌شده</span></div>
           <div class="path-copy">
             <h2>درس‌خوان</h2>
             <p>کتاب‌ها، جزوه‌های آموزشی و نکته و تست با دسته‌بندی تمیز درسی، هایلایت و یادداشت صفحه‌به‌صفحه.</p>

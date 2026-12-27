@@ -283,6 +283,9 @@ export async function initSync(current,catalog,transact){
         await store('records','delete','owner-key')
       }
     }
+  }else if(token){
+    // Refresh catalog in background so newly published books appear without re-login.
+    fetchUserLibrary(token).then(()=>window.dispatchEvent(new Event('study-updated'))).catch(()=>{})
   }
   const activeSaved=await store('records','get',stateRecordKey())
   if(activeSaved)resetStateInPlace(activeSaved)
