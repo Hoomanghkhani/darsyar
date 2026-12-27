@@ -1,2 +1,2 @@
-// Public address only. The owner selects a private access file on each trusted device.
-export const endpoint = 'https://darsyar-api-k406.pages.dev'
+// Public API gateway (Vercel Edge proxy -> Cloudflare Worker + D1, accessible without VPN).
+export const endpoint = 'https://darsyar-api-k406.vercel.app'

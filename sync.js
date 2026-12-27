@@ -56,11 +56,16 @@ async function request(path,options={},token=syncToken()) {
   if(token)headers.Authorization='Bearer '+token
   else if(!path.startsWith('/v1/auth/login')&&!path.startsWith('/v1/auth/register'))
     throw Error('برای ادامه ابتدا وارد حساب کاربری شو.')
-  const r=await fetch(endpoint+path,{
-    ...options,cache:'no-store',credentials:'omit',redirect:'error',
-    signal:options.signal||AbortSignal.timeout(path.startsWith('/v1/docs/')?180000:22000),
-    headers
-  })
+  let r
+  try{
+    r=await fetch(endpoint+path,{
+      ...options,cache:'no-store',credentials:'omit',redirect:'error',
+      signal:options.signal||AbortSignal.timeout(path.startsWith('/v1/docs/')?180000:22000),
+      headers
+    })
+  }catch{
+    throw Error('ارتباط با سرور برقرار نشد. وضعیت اینترنت را بررسی کن و دوباره تلاش کن.')
+  }
   if(!r.ok){
     let code=''
     try{code=(await r.clone().json())?.error||''}catch{}
