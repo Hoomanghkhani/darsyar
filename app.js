@@ -21,7 +21,8 @@ const topics=[
   [/برنامه/,'code-xml','C++','teal'],[/سیستم/,'cpu','OS','blue'],[/داده و طراحی/,'git-fork','DS','amber'],[/پایگاه/,'database','DB','purple'],
   [/شبکه/,'network','NET','rose'],[/نرم‌افزار/,'layers-3','SE','blue'],[/زبان انگلیسی/,'languages','EN','blue'],[/گسسته/,'sigma','DM','purple'],
   [/هوش/,'brain-circuit','AI','teal'],[/آمار/,'chart-column-big','STAT','blue'],[/معماری/,'server','CA','amber'],
-  [/منطقی/,'blocks','LD','rose'],[/نظریه/,'shapes','FL','blue'],[/جبر/,'variable','LA','teal'],[/ریاضی عمومی/,'calculator','CALC','amber']
+  [/منطقی/,'blocks','LD','rose'],[/نظریه/,'shapes','FL','blue'],[/جبر/,'variable','LA','teal'],[/ریاضی عمومی/,'calculator','CALC','amber'],
+  [/مدیریت/,'university','MGMT','purple']
 ]
 const topicOf=subject=>topics.find(([test])=>test.test(subject||''))||[null,'book-open-text','PDF','teal']
 
@@ -38,6 +39,12 @@ const SUBJECT_GROUPS=[
     title:'دروس تخصصی مهندسی کامپیوتر (۱۲۷۷)',
     desc:'سخت‌افزار، معماری و مبانی نظری علوم کامپیوتر',
     subjects:['مدار منطقی','معماری کامپیوتر','نظریه زبان‌ها و ماشین‌ها']
+  },
+  {
+    id:'it',
+    title:'دروس اختصاصی فناوری اطلاعات (۱۲۷۶)',
+    desc:'اصول و مبانی مدیریت و تئوری‌های سازمان ویژهٔ کنکور IT',
+    subjects:['اصول و مبانی مدیریت']
   },
   {
     id:'math',
@@ -217,7 +224,7 @@ function authGate(){
         </form>
 
         <div class="auth-gate-perks">
-          <span>${icon('book-open-text',15)} ۳۶۸ کتاب و جزوهٔ دسته‌بندی‌شده</span>
+          <span>${icon('book-open-text',15)} ۳۷۳ کتاب و جزوه در ۱۶ درس</span>
           <span>${icon('scroll-text',15)} شبیه‌ساز دفترچهٔ کامل کنکور</span>
           <span>${icon('layers-3',15)} فلش‌کارت هوشمند SM-2</span>
         </div>

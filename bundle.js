@@ -7,7 +7,7 @@ const pdfPath=/^(?:[\w][\w.-]{0,254}\/)?platform\/dist\/docs\/((?:key-)?[a-f0-9]
 const catalogPath=/^(?:[\w][\w.-]{0,254}\/)?platform\/dist\/(catalog\.json|keys\.json|positions\.json)$/
 // Pin the exact private release bytes. Refresh the hashes when publishing new data.
 const hashes={
-  'catalog.json':'9a45d35f3c6a0f6bc3c3ae855ffa5e8e1ee7791361eae23af46f5393ce193b2f',
+  'catalog.json':'f090dced9f6bcd0a458fd3af83f6363c7bd101fb643d32bada18d69f19d99b54',
   'keys.json':'0d5c68075d0dfe2e211c2afce048f174272adb4509d868b4d91766911825a7a6',
   'positions.json':'4a301ea8c7d4a093127768dc19ad22feb626a970f5dbf98e90437ea829a171a1'
 }
