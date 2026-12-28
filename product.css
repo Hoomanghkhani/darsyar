@@ -39,6 +39,7 @@
 .home-countdown span{font-size:.83rem;color:var(--fg);font-weight:620}
 
 .home-telemetry{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.home-telemetry.quad{grid-template-columns:repeat(4,minmax(0,1fr))}
 .tele-card{
   display:flex;align-items:center;gap:14px;background:white;border:1px solid var(--edge);
   border-radius:16px;padding:15px 18px;box-shadow:var(--shadow);transition:transform .16s,border-color .16s;
@@ -50,6 +51,7 @@
 .tele-ic.teal{background:#e3f6f1;color:#08796d}
 .tele-ic.blue{background:#e6f0fe;color:#2c5eb8}
 .tele-ic.amber{background:#fef3df;color:#b86b0c}
+.tele-ic.rose{background:#fdebee;color:#be2c46}
 
 .continue-bar{
   display:flex;align-items:center;justify-content:space-between;gap:18px;
@@ -254,6 +256,7 @@
   .home-countdown{display:flex;align-items:center;justify-content:space-between;padding:11px 16px;border-radius:14px}
   .home-countdown strong{font-size:1.5rem}
   .home-telemetry{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}
+  .home-telemetry.quad{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tele-card{flex-direction:column;align-items:center;text-align:center;gap:6px;padding:12px 8px;border-radius:14px}
   .tele-card strong{font-size:1.15rem}
   .tele-card span{font-size:.72rem;line-height:1.45}

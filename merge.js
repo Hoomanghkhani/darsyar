@@ -7,6 +7,7 @@ export function snapshot(state) {
   }
   if (state?.cards && Object.keys(state.cards).length) out.cards = state.cards
   if (state?.customCards && state.customCards.length) out.customCards = state.customCards
+  if (state?.planner && typeof state.planner === 'object' && Object.keys(state.planner).length) out.planner = state.planner
   return structuredClone(out)
 }
 
@@ -87,6 +88,36 @@ function latestCustom(_, left, right) {
   return order > 0 ? left : right
 }
 
+function latestNum(_, left, right) {
+  if (left === undefined || right === undefined) return left ?? right
+  return Math.max(left, right)
+}
+
+function mergePlanner(b, l, r) {
+  if (!b && !l && !r) return undefined
+  const base = b || {}, left = l || {}, right = r || {}
+  const settings = p => {
+    const out = {}
+    for (const k of ['track', 'startDate', 'dailyHours']) if (p[k] !== undefined) out[k] = p[k]
+    return out
+  }
+  const newer = compare(left.updated ?? 0, right.updated ?? 0)
+  const merged = fields(settings(base), settings(left), settings(right), (_, x, y) => {
+    if (x === undefined || y === undefined) return x ?? y
+    return (newer || compare(x, y)) > 0 ? x : y
+  })
+  const done = fields(base.done, left.done, right.done, latestNum)
+  const skipped = fields(base.skipped, left.skipped, right.skipped, latestNum)
+  const customMap = fields(byId(base.custom), byId(left.custom), byId(right.custom), latestCustom)
+  const custom = Object.values(customMap).sort((a, c) => (c.created ?? 0) - (a.created ?? 0) || compare(a.id, c.id))
+  if (Object.keys(done).length) merged.done = done
+  if (Object.keys(skipped).length) merged.skipped = skipped
+  if (custom.length) merged.custom = custom
+  const updated = Math.max(base.updated ?? 0, left.updated ?? 0, right.updated ?? 0)
+  if (updated > 0 || left.updated !== undefined || right.updated !== undefined) merged.updated = updated
+  return Object.keys(merged).length ? merged : undefined
+}
+
 const byId = rows => Object.fromEntries((rows || []).map(row => [row.id,row]))
 
 export function merge(base, local, remote) {
@@ -123,5 +154,6 @@ export function merge(base, local, remote) {
   const cards = fields(base?.cards, local?.cards, remote?.cards, latestCard)
   const mergedCustom = fields(byId(base?.customCards), byId(local?.customCards), byId(remote?.customCards), latestCustom)
   const customCards = Object.values(mergedCustom).sort((a,b) => (b.created ?? 0) - (a.created ?? 0) || compare(a.id, b.id))
-  return { data:snapshot({reading,favorites,history,cards,customCards}), conflicts }
+  const planner = mergePlanner(base?.planner, local?.planner, remote?.planner)
+  return { data:snapshot({reading,favorites,history,cards,customCards,planner}), conflicts }
 }

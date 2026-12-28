@@ -17,7 +17,7 @@ export function transact(store,op,key,value) {
     tx.onabort=()=>reject(tx.error)
   })
 }
-export const state={reading:{},favorites:[],added:{},history:[],session:null,cards:{},customCards:[]}
+export const state={reading:{},favorites:[],added:{},history:[],session:null,cards:{},customCards:[],planner:null}
 export const catalog={books:[],papers:[],keys:[],positions:{},flashcards:{decks:[],cards:[]}}
 export const json=async path=>{
   const response=await fetch(path)
@@ -33,6 +33,7 @@ export async function init(){
   Object.assign(state,await transact('records','get','state'))
   state.cards=state.cards||{}
   state.customCards=Array.isArray(state.customCards)?state.customCards:[]
+  state.planner=state.planner&&typeof state.planner==='object'?state.planner:null
   if(pages){
     const hasAuth=await transact('records','get','user-session')||await transact('records','get','owner-key')
     if(hasAuth){

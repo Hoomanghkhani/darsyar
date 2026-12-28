@@ -25,7 +25,7 @@ const baseRecordKey=()=>userSession?.user?.id
 
 const syncToken=()=>userSession?.token||access||''
 
-const blankState=()=>({reading:{},favorites:[],added:{},history:[],session:null,cards:{},customCards:[]})
+const blankState=()=>({reading:{},favorites:[],added:{},history:[],session:null,cards:{},customCards:[],planner:null})
 
 function resetStateInPlace(next){
   const fresh=blankState()
@@ -37,6 +37,7 @@ function resetStateInPlace(next){
   merged.session=merged.session||null
   merged.cards=merged.cards||{}
   merged.customCards=Array.isArray(merged.customCards)?merged.customCards:[]
+  merged.planner=merged.planner&&typeof merged.planner==='object'?merged.planner:null
   for(const k of Object.keys(state))delete state[k]
   Object.assign(state,merged)
 }
@@ -106,6 +107,7 @@ function apply(data){
   state.history=data.history
   state.cards=data.cards?structuredClone(data.cards):{}
   state.customCards=Array.isArray(data.customCards)?structuredClone(data.customCards):[]
+  state.planner=data.planner&&typeof data.planner==='object'?structuredClone(data.planner):null
 }
 
 function activeView(){

@@ -1,646 +1,858 @@
-const fa = n => Number(n).toLocaleString('fa-IR', { useGrouping: false })
-const digits = s => String(s).replace(/[۰-۹٠-٩]/g, c => c.charCodeAt(0) & 15)
-const normalize = s => digits(s).normalize('NFKC').toLowerCase().replace(/ك/g,'ک').replace(/[يى]/g,'ی')
-  .replace(/[\u064b-\u065f\u200b-\u200f\u202a-\u202eـ\s]/g,'')
-const clamp = (n, low, high) => Math.min(high, Math.max(low, n))
-const colors = [
-  ['زرد','#ffcf16'], ['سبز','#22be79'], ['آبی','#3285ff'],
-  ['صورتی','#ec438f'], ['بنفش','#9456dd'], ['مشکی','#142641']
+import {fa,esc,norm,download} from './ui.js'
+
+const COLORS=[
+  {name:'زرد',ink:'#c28b00',hi:'#ffe14d'},
+  {name:'سبز',ink:'#1b8f5a',hi:'#7be8ae'},
+  {name:'آبی',ink:'#1d6fd8',hi:'#8cc5ff'},
+  {name:'صورتی',ink:'#cc3377',hi:'#ff9ec8'},
+  {name:'قرمز',ink:'#d13438',hi:'#ff9494'},
+  {name:'ذغالی',ink:'#1f2a30',hi:'#93a8b3'}
 ]
-const textOf = content => content.items.map(i => i.str || '').join(' ')
 
-// Use a stable 1000-unit page width for ink across zoom levels and devices.
-function inkPath({ points, width, color, marker }) {
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'polyline')
-  path.setAttribute('stroke', colors[color]?.[1] || colors[0][1])
-  if (color === 5) path.classList.add('kr-dark-ink')
-  path.setAttribute('stroke-width', String(clamp(+width, 1, 150)))
-  path.setAttribute('stroke-opacity', marker ? '.43' : '1')
-  path.setAttribute('stroke-linecap', marker && points.length > 1 ? 'butt' : 'round')
-  path.setAttribute('points', points.join(' ') + (points.length === 1 ? ' ' + points[0] : ''))
-  return path
-}
+const THEMES=[
+  {id:'light',label:'روشن',icon:'sun'},
+  {id:'sepia',label:'گرم (مترو)',icon:'eye'},
+  {id:'night',label:'شب',icon:'moon'}
+]
 
-function nearStroke([x, y], {points, width}) {
-  const threshold = 11 + width / 2
-  return points.some(([a,b], i) => {
-    const [u,v] = points[i-1] || [a,b]
-    const dx = a-u, dy = b-v
-    const t = clamp(((x-u)*dx + (y-v)*dy) / (dx*dx + dy*dy || 1), 0, 1)
-    return Math.hypot(x-u-t*dx, y-v-t*dy) <= threshold
-  })
-}
+const THEME_KEY='darsyar-reader-theme'
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n))
+const el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
 
-export async function openReader(root, book, state, { save, close, toast, icon }) {
-  state.marks ||= {}
-  state.notes ||= {}
-  state.bookmarks ||= []
-  const button = (action, symbol, label, caption = '') =>
-    `<button type="button" data-do="${action}" title="${label}" aria-label="${label}">${icon(symbol,19)}${caption ? `<span>${caption}</span>` : ''}</button>`
-  root.innerHTML = `<div class="kr" dir="rtl">
-    <div class="kr-head">
-      ${button('exit','x','بستن کتاب')}
-      <strong class="kr-title"></strong>
-      ${button('pages','list','فهرست صفحه‌ها','فهرست')}
-      ${button('search','search','جست‌وجو در کتاب')}
-      ${button('bookmark','bookmark','نشانک صفحه')}
-      ${button('notes','notebook-pen','یادداشت‌ها و نشانک‌ها','یادداشت‌ها')}
-      ${button('night','moon','حالت شب')}
-    </div>
-    <div class="kr-tools" role="toolbar" aria-label="ابزار مطالعه">
-      <div>
-        ${button('hand','hand','جابه‌جایی صفحه و انتخاب متن')}
-        ${button('marker','highlighter','ماژیک','ماژیک')}
-        ${button('pen','pen-tool','قلم','قلم')}
-        ${button('eraser','eraser','پاک‌کن')}
-        <i></i>
-        <div class="kr-palette">${colors.map(([name,color], i)=>
-          `<button type="button" data-do="color-${i}" title="${name}" aria-label="${name}" style="--ink:${color}"></button>`
-        ).join('')}</div>
-        <i></i>
-        ${button('undo','undo-2','برگرداندن آخرین تغییر')}
-        ${button('redo','redo-2','انجام دوباره')}
-        ${button('clear','trash-2','پاک کردن همهٔ خطوط این صفحه')}
-        <i></i>
-        ${button('in','plus','بزرگ‌نمایی')}
-        <button type="button" data-do="fit" title="اندازهٔ اصلی" aria-label="اندازهٔ اصلی"></button>
-        ${button('out','minus','کوچک‌نمایی')}
-        ${button('full','maximize','تمام‌صفحه')}
+export async function openReader(root,book,state,{save,close,toast,icon}){
+  const isMobile=()=>window.matchMedia('(max-width: 820px)').matches
+  let theme='light'
+  try{
+    const savedTheme=localStorage.getItem(THEME_KEY)
+    if(THEMES.some(t=>t.id===savedTheme))theme=savedTheme
+  }catch{}
+
+  let drawOpen=!isMobile()
+  let immersive=false
+
+  root.innerHTML=''
+  const wrap=el('div',`kr theme-${theme}${drawOpen?' draw-open':''}`)
+
+  const head=el('header','kr-head')
+  const tools=el('div','kr-tools')
+  const body=el('div','kr-body')
+  const stage=el('div','kr-stage')
+  stage.dir='ltr'
+  const paper=el('div','kr-paper')
+  const canvas=el('canvas','kr-canvas')
+  const img=el('img','kr-img')
+  const textLayer=el('div','kr-text')
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('class','kr-ink')
+  const selBar=el('button','kr-sel','هایلایت')
+  selBar.type='button'
+  selBar.hidden=true
+  paper.append(canvas,img,textLayer,svg,selBar)
+  stage.append(paper)
+
+  const zoomHud=el('div','kr-hud')
+  zoomHud.hidden=true
+
+  const floatPill=el('button','kr-float-pill')
+  floatPill.type='button'
+  floatPill.title='نمایش نوار ابزار'
+
+  const backdrop=el('div','kr-backdrop')
+  const side=el('aside','kr-side')
+  body.append(stage,zoomHud,floatPill,backdrop,side)
+
+  const foot=el('footer','kr-foot')
+  wrap.append(head,tools,body,foot)
+  root.append(wrap)
+
+  const $=s=>wrap.querySelector(s)
+  const $$=s=>[...wrap.querySelectorAll(s)]
+  const btn=(name,title,cls='')=>`<button type="button" class="kr-btn ${cls}" title="${esc(title)}" aria-label="${esc(title)}">${icon(name,19)}</button>`
+
+  const themeObj=()=>THEMES.find(t=>t.id===theme)||THEMES[0]
+
+  head.innerHTML=`
+    <div class="kr-g kr-head-start">
+      ${btn('arrow-right','بازگشت','kr-back')}
+      <div class="kr-title-box">
+        <span class="kr-title" title="${esc(book.title)}">${esc(book.title)}</span>
+        <span class="kr-subpage"></span>
       </div>
     </div>
-    <div class="kr-body">
-      <aside class="kr-panel" hidden>
-        <div class="kr-heading"><strong></strong>${button('dismiss','x','بستن پنل')}</div>
-        <div class="kr-contents"></div>
-      </aside>
-      <div class="kr-view" tabindex="0" role="region" aria-label="صفحهٔ کتاب">
-        <div class="kr-status" role="status">در حال باز کردن کتاب…</div>
-        <div class="kr-paper" hidden>
-          <div class="kr-source"></div>
-          <svg class="kr-ink" xmlns="http://www.w3.org/2000/svg" aria-label="حاشیه‌نویسی"></svg>
+    <div class="kr-g kr-head-end">
+      <button type="button" class="kr-btn kr-theme" title="تغییر تم مطالعه (${themeObj().label})" aria-label="تغییر تم مطالعه">${icon(themeObj().icon,19)}</button>
+      ${btn('bookmark','نشانک صفحه','kr-bm')}
+      ${btn('highlighter','ابزار حاشیه‌نویسی و قلم','kr-draw-toggle')}
+      ${btn('notebook-pen','یادداشت، جستجو و صفحات','kr-side-toggle')}
+      ${btn('maximize','تمام‌صفحه','kr-full kr-desk-only')}
+    </div>`
+
+  tools.innerHTML=`
+    <div class="kr-tool-scroll">
+      <div class="kr-g">
+        ${btn('hand','جستجو و جابه‌جایی صفحه','kr-tool on')}
+        ${btn('highlighter','ماژیک هایلایت','kr-tool')}
+        ${btn('pen-tool','قلم حاشیه‌نویسی','kr-tool')}
+        ${btn('eraser','پاک‌کن خط‌ها','kr-tool')}
+      </div>
+      <span class="kr-sep"></span>
+      <div class="kr-g kr-colors">${COLORS.map((c,i)=>`<button type="button" class="kr-dot${i?'':' on'}" data-c="${i}" style="--c:${c.hi};--i:${c.ink}" title="${c.name}" aria-label="رنگ ${c.name}"></button>`).join('')}</div>
+      <span class="kr-sep"></span>
+      <div class="kr-g">
+        ${btn('undo-2','واگرد','kr-undo')}
+        ${btn('redo-2','بازانجام','kr-redo')}
+        ${btn('trash-2','پاک کردن خط‌های این صفحه','kr-clear')}
+      </div>
+    </div>`
+
+  const toolNames=['hand','marker','pen','eraser']
+  $$('.kr-tool').forEach((b,i)=>b.dataset.t=toolNames[i])
+  $('.kr-draw-toggle').classList.toggle('on',drawOpen)
+
+  side.innerHTML=`
+    <div class="kr-side-head">
+      <div class="kr-tabs">
+        <button type="button" class="on" data-tab="note">${icon('notebook-pen',16)}<span>یادداشت</span></button>
+        <button type="button" data-tab="pages">${icon('list',16)}<span>صفحات</span></button>
+        <button type="button" data-tab="search">${icon('search',16)}<span>جستجو</span></button>
+      </div>
+      <button type="button" class="kr-btn kr-side-close" title="بستن پنل" aria-label="بستن پنل">${icon('x',18)}</button>
+    </div>
+    <div class="kr-pane on" data-pane="note">
+      <div class="kr-note-head"><b class="kr-note-title"></b><button type="button" class="kr-link kr-export">خروجی همهٔ یادداشت‌ها</button></div>
+      <textarea class="kr-textarea" placeholder="نکات کلیدی، فرمول‌ها یا خلاصهٔ این صفحه را اینجا بنویس…"></textarea>
+      <div class="kr-bm-list"></div>
+    </div>
+    <div class="kr-pane" data-pane="pages">
+      <div class="kr-grid"></div>
+    </div>
+    <div class="kr-pane" data-pane="search">
+      <div class="kr-search-row">
+        <input type="search" class="kr-search-in" placeholder="جستجو در متن PDF…">
+        <button type="button" class="kr-search-go">${icon('search',17)}</button>
+      </div>
+      <div class="kr-results"></div>
+    </div>`
+
+  foot.innerHTML=`
+    <div class="kr-foot-row">
+      <button type="button" class="kr-nav-btn kr-prev" title="صفحه قبل" aria-label="صفحه قبل">${icon('chevron-right',20)}</button>
+      <div class="kr-pager-mid">
+        <input type="range" class="kr-range" min="1" value="1" aria-label="نوار صفحه">
+        <div class="kr-page-meta">
+          <button type="button" class="kr-page-jump" title="پرش به صفحه">
+            <span class="kr-cur-lbl">۱</span>
+            <span class="kr-tot-lbl">/ ۱</span>
+          </button>
+          <div class="kr-zoom-group">
+            <button type="button" class="kr-zbtn kr-zout" title="کوچک‌نمایی" aria-label="کوچک‌نمایی">${icon('zoom-out',16)}</button>
+            <button type="button" class="kr-zpill" title="تغییر سریع زوم (۱۰۰٪ / ۱۵۰٪ / ۲۰۰٪)">۱۰۰٪</button>
+            <button type="button" class="kr-zbtn kr-zin" title="بزرگ‌نمایی" aria-label="بزرگ‌نمایی">${icon('zoom-in',16)}</button>
+          </div>
         </div>
       </div>
-    </div>
-    <div class="kr-foot">
-      ${button('prev','chevron-right','صفحهٔ قبل')}
-      <form class="kr-jump"><label>صفحه <input aria-label="شمارهٔ صفحه" inputmode="numeric" autocomplete="off"></label> از <span>…</span></form>
-      ${button('next','chevron-left','صفحهٔ بعد')}
-      <input class="kr-range" aria-label="رفتن به صفحه" type="range" min="1" value="1">
-      <span class="kr-percent"></span>
-    </div>
-  </div>`
+      <button type="button" class="kr-nav-btn kr-next" title="صفحه بعد" aria-label="صفحه بعد">${icon('chevron-left',20)}</button>
+    </div>`
 
-  const reader = root.firstElementChild
-  const $ = sel => reader.querySelector(sel)
-  const control = key => $(`[data-do="${key}"]`)
-  const view = $('.kr-view'), paper = $('.kr-paper'), source = $('.kr-source')
-  const ink = $('.kr-ink'), status = $('.kr-status'), jump = $('.kr-jump input')
-  const panel = $('.kr-panel'), contents = $('.kr-contents'), slider = $('.kr-range')
-  $('.kr-title').textContent = book.title
-  const abort = new AbortController()
-  let pdf, pdfjs, task, renderTask, textLayer, imageUrl, original, currentPdfPage
-  let loaded = false, disposed = false, generation = 0, searchId = 0
-  let zoom = 100, pageWidth = 0, pageHeight = 0, panelName = ''
-  let tool = 'hand', markerColor = 0, penColor = 5, drag = null
-  let query = '', searchText = '', undo = [], redo = []
-  const textCache = new Map()
-  const marks = () => state.marks[state.page] || []
-  const persist = () => { if (!disposed) save() }
-  const setActive = (key, active) => control(key).setAttribute('aria-pressed', String(active))
-  const on = (el, event, fn) => el.addEventListener(event, fn, {signal:abort.signal})
-  function refreshTools() {
-    for (const key of ['hand','marker','pen','eraser']) setActive(key, key === tool)
-    for (const key of ['search','pages','notes']) setActive(key, key === panelName)
-    colors.forEach((_, i) => setActive('color-'+i, i === (tool === 'pen' ? penColor : markerColor)))
-    ink.classList.toggle('kr-writing', tool !== 'hand')
-    ink.style.cursor = tool === 'eraser' ? 'cell' : 'crosshair'
-    setActive('bookmark', state.bookmarks.includes(state.page))
-    control('undo').disabled = !undo.length
-    control('redo').disabled = !redo.length
-    control('clear').disabled = !marks().length
-    control('prev').disabled = state.page <= 1
-    control('next').disabled = state.page >= state.total
-    control('in').disabled = zoom >= 320
-    control('out').disabled = zoom <= 60
-    control('fit').textContent = fa(zoom)+'٪'
-  }
-  function refreshPage() {
-    jump.value = fa(state.page)
-    slider.max = state.total
-    slider.value = state.page
-    $('.kr-jump span').textContent = fa(state.total)
-    $('.kr-percent').textContent = fa(Math.round(100 * state.page / state.total)) + '٪'
-    refreshTools()
-    if (panelName === 'notes') showNotes()
-    if (panelName === 'pages') showPages()
-    for (const b of contents.querySelectorAll('[data-page]'))
-      b.classList.toggle('kr-current', Number(b.dataset.page) === state.page)
+  let pdf=null,total=1,pageNum=Math.max(1,state.page||1),zoom=1
+  let tool='hand',color=0,baseW=800,baseH=1100,vp=null
+  let renderTask=null,renderSeq=0,destroyed=false,searchStop=0
+  let hudTimer=null
+  const redoStack={},textCache={}
+  let blobUrl=null
+
+  function showHud(msg){
+    zoomHud.textContent=msg
+    zoomHud.hidden=false
+    clearTimeout(hudTimer)
+    hudTimer=setTimeout(()=>{zoomHud.hidden=true},950)
   }
 
-  function layout() {
-    if (!pageWidth) return
-    const width = Math.min(view.clientWidth - (view.clientWidth < 620 ? 12 : 60), 870) * zoom / 100
-    paper.style.width = width + 'px'
-    paper.style.height = width * pageHeight / pageWidth + 'px'
-    paper.style.setProperty('--kr-ratio', String(width / pageWidth))
-    // Downsample explicitly so fine print survives fitting a large scan on mobile.
-    const canvas = source.querySelector('canvas')
-    if (canvas && original) {
-      const pixels = Math.min(original.width, Math.ceil(width * devicePixelRatio))
-      if (canvas.width === pixels) return
-      canvas.width = pixels
-      canvas.height = Math.ceil(pixels * pageHeight / pageWidth)
-      const ctx = canvas.getContext('2d')
-      ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(original, 0, 0, canvas.width, canvas.height)
+  function setImmersive(on){
+    immersive=on
+    wrap.classList.toggle('kr-immersive',on)
+    if(on){
+      wrap.classList.remove('side-open')
+      selBar.hidden=true
     }
   }
-  const resize = new ResizeObserver(layout)
-  resize.observe(view)
-  function changeZoom(next) {
-    const center = (view.scrollTop + view.clientHeight / 2) / zoom
-    zoom = clamp(next,60,320)
-    layout()
-    view.scrollTop = center * zoom - view.clientHeight / 2
-    view.scrollLeft = (view.clientWidth - view.scrollWidth) / 2
-    refreshTools()
+
+  function setDrawOpen(on){
+    drawOpen=on
+    wrap.classList.toggle('draw-open',on)
+    $('.kr-draw-toggle').classList.toggle('on',on)
+    if(!on&&tool!=='hand')setTool('hand')
   }
 
-  function drawInk() {
-    ink.replaceChildren(...marks().map(inkPath))
+  function cycleTheme(){
+    const idx=(THEMES.findIndex(t=>t.id===theme)+1)%THEMES.length
+    const prev=theme
+    theme=THEMES[idx].id
+    wrap.classList.remove(`theme-${prev}`)
+    wrap.classList.add(`theme-${theme}`)
+    const btnEl=$('.kr-theme')
+    btnEl.innerHTML=icon(THEMES[idx].icon,19)
+    btnEl.title=`تغییر تم مطالعه (${THEMES[idx].label})`
+    try{localStorage.setItem(THEME_KEY,theme)}catch{}
+    showHud(`حالت ${THEMES[idx].label}`)
   }
-  function applyInk(next) {
-    if (next.length) state.marks[state.page] = next
-    else delete state.marks[state.page]
+
+  function setTool(t){
+    tool=t
+    $$('.kr-tool').forEach(b=>b.classList.toggle('on',b.dataset.t===t))
+    wrap.dataset.tool=t
+    if(t!=='hand'){
+      selBar.hidden=true
+      if(immersive)setImmersive(false)
+    }
+  }
+
+  if(book.format==='pdf'){
+    const pdfjs=await import('./vendor/pdf.mjs')
+    pdfjs.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdf.worker.mjs',import.meta.url).href
+    const data=new Uint8Array(await book.blob.arrayBuffer())
+    pdf=await pdfjs.getDocument({
+      data,
+      isEvalSupported:false,
+      wasmUrl:new URL('vendor/wasm/',location.href).href,
+      standardFontDataUrl:new URL('vendor/standard_fonts/',location.href).href
+    }).promise
+    total=pdf.numPages
+    img.hidden=true
+  }else{
+    blobUrl=URL.createObjectURL(book.blob)
+    img.src=blobUrl
+    await new Promise((res,rej)=>{img.onload=res;img.onerror=rej})
+    canvas.hidden=true
+    textLayer.hidden=true
+    total=1
+  }
+
+  if(destroyed){pdf?.destroy();if(blobUrl)URL.revokeObjectURL(blobUrl);return()=>{}}
+  state.total=total
+  pageNum=clamp(pageNum,1,total)
+
+  const range=$('.kr-range')
+  range.max=total
+  $('.kr-tot-lbl').textContent='/ '+fa(total)
+  if(total<=1){
+    $('.kr-prev').disabled=true
+    $('.kr-next').disabled=true
+    range.hidden=true
+  }
+
+  function buildGrid(){
+    const grid=$('.kr-grid')
+    const frag=document.createDocumentFragment()
+    for(let i=1;i<=total;i++){
+      const b=el('button','kr-pnum',fa(i))
+      b.type='button'
+      b.dataset.p=i
+      b.onclick=()=>{goPage(i);if(isMobile())wrap.classList.remove('side-open')}
+      frag.append(b)
+    }
+    grid.innerHTML=''
+    grid.append(frag)
+    refreshMarksUI()
+  }
+
+  function refreshMarksUI(){
+    const hasBm=state.bookmarks.includes(pageNum)
+    $('.kr-bm').classList.toggle('on',hasBm)
+    $$('.kr-pnum').forEach(b=>{
+      const n=+b.dataset.p
+      b.classList.toggle('cur',n===pageNum)
+      b.classList.toggle('has-bm',state.bookmarks.includes(n))
+      b.classList.toggle('has-note',!!(state.notes[n]?.trim()||state.marks[n]?.length))
+    })
+    const list=$('.kr-bm-list')
+    const items=[...new Set([...state.bookmarks,...Object.keys(state.notes).filter(k=>state.notes[k]?.trim()).map(Number)])].sort((a,b)=>a-b)
+    list.innerHTML=items.length
+      ?'<div class="kr-bm-cap">صفحات نشان‌دار و یادداشت‌دار</div>'+items.map(n=>`<button type="button" class="kr-bm-item" data-p="${n}"><span>صفحهٔ ${fa(n)}</span><i>${state.bookmarks.includes(n)?'نشانک':''}${state.notes[n]?.trim()?' · یادداشت':''}</i></button>`).join('')
+      :'<p class="kr-empty">هنوز نشانک یا یادداشتی برای این کتاب ثبت نکرده‌ای.</p>'
+    $$('.kr-bm-item').forEach(b=>b.onclick=()=>{goPage(+b.dataset.p);if(isMobile())wrap.classList.remove('side-open')})
+  }
+
+  function updateChrome(){
+    const curFa=fa(pageNum), totFa=fa(total)
+    $('.kr-cur-lbl').textContent=curFa
+    $('.kr-subpage').textContent=`صفحه ${curFa} از ${totFa}`
+    floatPill.textContent=`${curFa} / ${totFa}`
+    range.value=pageNum
+    $('.kr-prev').disabled=pageNum<=1
+    $('.kr-next').disabled=pageNum>=total
+    $('.kr-zpill').textContent=fa(Math.round(zoom*100))+'٪'
+    $('.kr-note-title').textContent='یادداشت صفحهٔ '+curFa
+    $('.kr-textarea').value=state.notes[pageNum]||''
+    $('.kr-undo').disabled=!(state.marks[pageNum]?.length)
+    $('.kr-redo').disabled=!(redoStack[pageNum]?.length)
+    $('.kr-clear').disabled=!(state.marks[pageNum]?.length)
+    refreshMarksUI()
+  }
+
+  function drawInk(){
+    const list=state.marks[pageNum]||[]
+    svg.setAttribute('viewBox',`0 0 1000 ${Math.round(1000*baseH/baseW)}`)
+    svg.innerHTML=list.map((s,idx)=>{
+      const c=COLORS[s.color]||COLORS[0]
+      const d=s.points.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ')
+      return `<path data-i="${idx}" d="${d}" fill="none" stroke="${s.marker?c.hi:c.ink}" stroke-width="${s.width}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${s.marker?0.42:0.95}"/>`
+    }).join('')
+  }
+
+  async function renderText(page,viewport){
+    textLayer.innerHTML=''
+    const content=await page.getTextContent()
+    const items=content.items
+    const frag=document.createDocumentFragment()
+    for(const item of items){
+      if(!item.str)continue
+      const tx=item.transform
+      const angle=Math.atan2(tx[1],tx[0])
+      const size=Math.hypot(tx[2],tx[3])*viewport.scale
+      if(size<2)continue
+      const [x,y]=viewport.convertToViewportPoint(tx[4],tx[5])
+      const s=document.createElement('span')
+      s.textContent=item.str
+      const w=item.width*viewport.scale
+      s.style.cssText=`left:${x}px;top:${y-size}px;font-size:${size}px;height:${size*1.15}px;${w>0?`width:${w}px;`:''}${angle?`transform:rotate(${-angle}rad)`:''}`
+      frag.append(s)
+    }
+    textLayer.append(frag)
+  }
+
+  async function renderPage(anchor){
+    const seq=++renderSeq
+    if(renderTask){try{renderTask.cancel()}catch{};renderTask=null}
+    const pad=isMobile()?12:36
+    const availW=Math.max(240,stage.clientWidth-pad)
+
+    if(!pdf){
+      baseW=img.naturalWidth||800
+      baseH=img.naturalHeight||1100
+      const w=Math.round(availW*zoom)
+      const h=Math.round(w*baseH/baseW)
+      paper.style.width=w+'px'
+      paper.style.height=h+'px'
+      img.style.width=w+'px'
+      img.style.height=h+'px'
+      drawInk()
+      updateChrome()
+      applyAnchor(anchor,w,h)
+      return
+    }
+
+    const page=await pdf.getPage(pageNum)
+    if(seq!==renderSeq||destroyed)return
+    const raw=page.getViewport({scale:1})
+    baseW=raw.width
+    baseH=raw.height
+    const fitScale=availW/baseW
+    const scale=fitScale*zoom
+    vp=page.getViewport({scale})
+    const w=Math.round(vp.width), h=Math.round(vp.height)
+    paper.style.width=w+'px'
+    paper.style.height=h+'px'
+
+    // Cap canvas backing store to prevent mobile Safari/Chrome GPU OOM at high zoom (up to 350%)
+    const maxDim=isMobile()?3600:5200
+    const rawDpr=Math.min(window.devicePixelRatio||1,2.5)
+    const dpr=Math.max(1,Math.min(rawDpr,maxDim/Math.max(w,h,1)))
+
+    // Render onto an offscreen canvas first so zooming never flashes a white screen
+    const buf=document.createElement('canvas')
+    buf.width=Math.max(1,Math.round(w*dpr))
+    buf.height=Math.max(1,Math.round(h*dpr))
+    const bctx=buf.getContext('2d',{alpha:false})
+    bctx.fillStyle='#ffffff'
+    bctx.fillRect(0,0,buf.width,buf.height)
+    bctx.setTransform(dpr,0,0,dpr,0,0)
+
+    renderTask=page.render({canvasContext:bctx,viewport:vp})
+    try{await renderTask.promise}catch(e){if(e?.name==='RenderingCancelledException')return;throw e}
+    if(seq!==renderSeq||destroyed)return
+
+    canvas.width=buf.width
+    canvas.height=buf.height
+    canvas.style.width=w+'px'
+    canvas.style.height=h+'px'
+    const ctx=canvas.getContext('2d',{alpha:false})
+    ctx.drawImage(buf,0,0)
+
     drawInk()
-    refreshTools()
-    if (panelName === 'notes') listNotes()
-    persist()
+    updateChrome()
+    applyAnchor(anchor,w,h)
+    renderText(page,vp).catch(()=>{})
   }
-  function changeInk(next) {
-    undo.push(marks())
-    if (undo.length > 60) undo.shift()
-    redo = []
-    applyInk(next)
+
+  function applyAnchor(anchor,w,h){
+    if(!anchor)return
+    // Keep the exact normalized paper point (rx, ry) under viewport coordinate (vx, vy)
+    const sr=stage.getBoundingClientRect()
+    const pr=paper.getBoundingClientRect()
+    const paperLeftInScroll=stage.scrollLeft+(pr.left-sr.left)
+    const paperTopInScroll=stage.scrollTop+(pr.top-sr.top)
+    stage.scrollLeft=Math.max(0,paperLeftInScroll+anchor.rx*w-anchor.vx)
+    stage.scrollTop=Math.max(0,paperTopInScroll+anchor.ry*h-anchor.vy)
   }
-  function point(e) {
-    const rect = ink.getBoundingClientRect()
-    return [e.clientX-rect.left,e.clientY-rect.top].map(v => Math.round(v*10000/rect.width)/10)
-  }
-  function startStroke(e) {
-    if (tool === 'hand' || drag || e.button !== 0 || !e.isPrimary) return
-    e.preventDefault()
-    ink.setPointerCapture(e.pointerId)
-    drag = { id:e.pointerId, strokes:marks() }
-    if (tool === 'eraser') {
-      moveStroke(e)
-    } else {
-      const marker = tool === 'marker'
-      drag.line = { marker, width:marker ? 27 : 3.2, color:marker ? markerColor : penColor, points:[point(e)] }
-      drag.path = inkPath(drag.line)
-      ink.append(drag.path)
+
+  function goPage(n, dir=0){
+    const target=clamp(Math.round(n),1,total)
+    if(target===pageNum&&renderSeq>0)return
+    pageNum=target
+    state.page=pageNum
+    state.time=Date.now()
+    selBar.hidden=true
+    stage.scrollTo({top:0,left:0})
+    if(dir){
+      paper.classList.remove('kr-flip-next','kr-flip-prev')
+      void paper.offsetWidth
+      paper.classList.add(dir>0?'kr-flip-next':'kr-flip-prev')
     }
+    save()
+    renderPage()
   }
-  function moveStroke(e) {
-    if (drag?.id !== e.pointerId) return
-    const p = point(e)
-    if (!drag.line) {
-      const filtered = drag.strokes.filter(line => !nearStroke(p, line))
-      if (filtered.length !== drag.strokes.length) {
-        drag.strokes = filtered
-        ink.replaceChildren(...filtered.map(inkPath))
+
+  function setZoom(z, anchor=null, silent=false){
+    const next=clamp(Math.round(z*100)/100,0.6,3.5)
+    if(next===zoom&&!anchor)return
+    zoom=next
+    $('.kr-zpill').textContent=fa(Math.round(zoom*100))+'٪'
+    if(!silent)showHud(fa(Math.round(zoom*100))+'٪')
+    renderPage(anchor)
+  }
+
+  function cycleQuickZoom(){
+    const next=zoom<1.3?1.5:zoom<1.85?2.0:1.0
+    const sr=stage.getBoundingClientRect()
+    const pr=paper.getBoundingClientRect()
+    const anchor={
+      rx:clamp((sr.left+sr.width/2-pr.left)/Math.max(1,pr.width),0,1),
+      ry:clamp((sr.top+sr.height/2-pr.top)/Math.max(1,pr.height),0,1),
+      vx:sr.width/2,
+      vy:sr.height/2
+    }
+    setZoom(next,next===1?null:anchor)
+  }
+
+  function openPageJump(){
+    const ans=window.prompt(`شماره صفحه را وارد کن (۱ تا ${total}):`,String(pageNum))
+    if(ans===null)return
+    const num=parseInt(ans.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)),10)
+    if(Number.isFinite(num))goPage(num)
+  }
+
+  // --- Ink coordinate conversion (exact 1000-unit viewBox compatibility with D1 schema) ---
+  function toSvg(e){
+    const r=paper.getBoundingClientRect()
+    const scaleX=1000/Math.max(1,r.width)
+    return [clamp((e.clientX-r.left)*scaleX,0,1000),clamp((e.clientY-r.top)*scaleX,0,1000*baseH/baseW)]
+  }
+
+  let drawing=null,panning=null,activePointers=new Set()
+
+  paper.addEventListener('pointerdown',e=>{
+    activePointers.add(e.pointerId)
+    if(activePointers.size>1){
+      // Multi-touch started -> cancel any active single-finger drawing or pan immediately
+      if(drawing){drawing.el?.remove();drawing=null}
+      panning=null
+      return
+    }
+    if(e.target===selBar)return
+    if(tool==='hand'){
+      // Desktop mouse drag-to-pan when zoomed; touch uses native scroll + pinch/swipe handlers below
+      if(e.pointerType==='mouse'&&e.button===0&&!e.target.closest('.kr-text span')){
+        panning={id:e.pointerId,x:e.clientX,y:e.clientY,sl:stage.scrollLeft,st:stage.scrollTop}
       }
       return
     }
-    const points = drag.line.points
-    if (e.shiftKey) p[1] = points[0][1]
-    const last = points.at(-1)
-    if (Math.hypot(p[0]-last[0],p[1]-last[1]) < 1) return
-    points.push(p)
-    drag.path.setAttribute('stroke-linecap','round')
-    drag.path.setAttribute('points', points.join(' '))
-  }
-  function endStroke(e) {
-    if (!drag || (e && drag.id !== e.pointerId)) return
-    const next = drag.line ? [...drag.strokes,drag.line] : drag.strokes
-    drag = null
-    if (next !== marks() && (next.length || marks().length)) changeInk(next)
-  }
-  on(ink, 'pointerdown', startStroke)
-  on(ink, 'pointermove', moveStroke)
-  for (const type of ['pointerup','lostpointercapture','pointercancel']) on(ink,type,endStroke)
-
-  // Keep native touch scrolling and allow selection on the PDF text layer.
-  let pan
-  on(paper, 'pointerdown', event => {
-    if (tool !== 'hand' || event.button !== 0 || event.pointerType !== 'mouse') return
-    if (event.target.closest('article,.kr-text-layer span')) return
-    event.preventDefault()
-    paper.setPointerCapture(event.pointerId)
-    paper.classList.add('kr-panning')
-    pan = { id:event.pointerId, x:view.scrollLeft+event.clientX, y:view.scrollTop+event.clientY }
-  })
-  on(paper, 'pointermove', event => {
-    if (event.pointerId === pan?.id) view.scrollTo(pan.x-event.clientX,pan.y-event.clientY)
-  })
-  on(paper, 'lostpointercapture', event => {
-    if (event.pointerId === pan?.id) {
-      pan = null
-      paper.classList.remove('kr-panning')
+    e.preventDefault()
+    paper.setPointerCapture(e.pointerId)
+    const pt=toSvg(e)
+    if(tool==='eraser'){
+      eraseAt(pt)
+      drawing={erase:true,id:e.pointerId}
+      return
     }
+    const marker=tool==='marker'
+    const c=COLORS[color]
+    const stroke={marker,color,width:marker?22:3.4,points:[pt]}
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path')
+    path.setAttribute('fill','none')
+    path.setAttribute('stroke',marker?c.hi:c.ink)
+    path.setAttribute('stroke-width',stroke.width)
+    path.setAttribute('stroke-linecap','round')
+    path.setAttribute('stroke-linejoin','round')
+    path.setAttribute('stroke-opacity',marker?'0.42':'0.95')
+    path.setAttribute('d',`M${pt[0].toFixed(1)} ${pt[1].toFixed(1)}`)
+    svg.append(path)
+    drawing={stroke,el:path,id:e.pointerId}
   })
 
-  // A text selection can be highlighted in a single action. Scans support freehand ink.
-  function highlightSelection() {
-    const sel = getSelection()
-    if (!sel?.rangeCount || sel.isCollapsed || !source.contains(sel.anchorNode) || !source.contains(sel.focusNode)) return false
-    const rect = ink.getBoundingClientRect()
-    const scale = 1000 / rect.width
-    const selected = []
-    for (const box of sel.getRangeAt(0).getClientRects()) {
-      if (!box.width || !box.height) continue
-      const x = (box.left-rect.left)*scale, y = (box.top-rect.top+box.height/2)*scale
-      selected.push({ marker:true, color:markerColor, width:box.height*scale, points:[[x,y],[x+box.width*scale,y]] })
+  paper.addEventListener('pointermove',e=>{
+    if(panning&&e.pointerId===panning.id){
+      stage.scrollLeft=panning.sl-(e.clientX-panning.x)
+      stage.scrollTop=panning.st-(e.clientY-panning.y)
+      return
+    }
+    if(!drawing||e.pointerId!==drawing.id)return
+    e.preventDefault()
+    const pt=toSvg(e)
+    if(drawing.erase){eraseAt(pt);return}
+    const pts=drawing.stroke.points
+    const last=pts[pts.length-1]
+    if(Math.hypot(pt[0]-last[0],pt[1]-last[1])<1.8)return
+    pts.push(pt)
+    drawing.el.setAttribute('d',pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' '))
+  })
+
+  function endPointer(e){
+    activePointers.delete(e.pointerId)
+    if(panning&&e.pointerId===panning.id)panning=null
+    if(!drawing||e.pointerId!==drawing.id)return
+    if(drawing.erase){drawing=null;return}
+    const s=drawing.stroke
+    drawing=null
+    if(s.points.length===1)s.points.push([s.points[0][0]+0.5,s.points[0][1]+0.5])
+    ;(state.marks[pageNum]??=[]).push(s)
+    redoStack[pageNum]=[]
+    drawInk()
+    updateChrome()
+    save()
+  }
+  paper.addEventListener('pointerup',endPointer)
+  paper.addEventListener('pointercancel',endPointer)
+
+  function eraseAt(pt){
+    const list=state.marks[pageNum]
+    if(!list?.length)return
+    const kept=list.filter(s=>!s.points.some(p=>Math.hypot(p[0]-pt[0],p[1]-pt[1])<Math.max(14,s.width)))
+    if(kept.length!==list.length){
+      state.marks[pageNum]=kept
+      drawInk()
+      updateChrome()
+      save()
+    }
+  }
+
+  // --- Native-grade Touch Gestures: 2-Finger Pinch-to-Zoom, Double-Tap Zoom, Single-Tap Immersive, One-Hand Swipe ---
+  let pinch=null, touchTap=null, lastTapTime=0, lastTapX=0, lastTapY=0, singleTapTimer=null
+
+  function touchDist(t1,t2){return Math.hypot(t1.clientX-t2.clientX,t1.clientY-t2.clientY)}
+
+  stage.addEventListener('touchstart',e=>{
+    if(e.touches.length===2&&tool==='hand'){
+      e.preventDefault()
+      clearTimeout(singleTapTimer)
+      touchTap=null
+      const t1=e.touches[0], t2=e.touches[1]
+      const mx=(t1.clientX+t2.clientX)/2, my=(t1.clientY+t2.clientY)/2
+      const sr=stage.getBoundingClientRect()
+      const pr=paper.getBoundingClientRect()
+      const rx=clamp((mx-pr.left)/Math.max(1,pr.width),0,1)
+      const ry=clamp((my-pr.top)/Math.max(1,pr.height),0,1)
+      pinch={
+        d0:Math.max(12,touchDist(t1,t2)),
+        z0:zoom,
+        rx,ry,
+        vx:mx-sr.left,
+        vy:my-sr.top,
+        next:zoom
+      }
+      paper.style.transformOrigin=`${(rx*100).toFixed(2)}% ${(ry*100).toFixed(2)}%`
+      paper.classList.add('kr-pinching')
+      return
+    }
+    if(e.touches.length===1&&tool==='hand'){
+      const t=e.touches[0]
+      touchTap={
+        x0:t.clientX,y0:t.clientY,
+        x1:t.clientX,y1:t.clientY,
+        t0:Date.now(),
+        moved:false,
+        onBtn:!!e.target.closest('button,a,input,textarea')
+      }
+    }
+  },{passive:false})
+
+  stage.addEventListener('touchmove',e=>{
+    if(pinch&&e.touches.length===2){
+      e.preventDefault()
+      const d=touchDist(e.touches[0],e.touches[1])
+      const next=clamp(pinch.z0*(d/pinch.d0),0.6,3.5)
+      pinch.next=next
+      const ratio=next/pinch.z0
+      paper.style.transform=`scale(${ratio.toFixed(4)})`
+      showHud(fa(Math.round(next*100))+'٪')
+      return
+    }
+    if(touchTap&&e.touches.length===1){
+      const t=e.touches[0]
+      touchTap.x1=t.clientX
+      touchTap.y1=t.clientY
+      if(Math.hypot(t.clientX-touchTap.x0,t.clientY-touchTap.y0)>10)touchTap.moved=true
+    }
+  },{passive:false})
+
+  function finishPinch(){
+    if(!pinch)return
+    const p=pinch
+    pinch=null
+    paper.classList.remove('kr-pinching')
+    paper.style.transform=''
+    paper.style.transformOrigin=''
+    setZoom(p.next,{rx:p.rx,ry:p.ry,vx:p.vx,vy:p.vy},true)
+  }
+
+  stage.addEventListener('touchend',e=>{
+    if(pinch&&e.touches.length<2){
+      finishPinch()
+      return
+    }
+    if(!touchTap||e.touches.length>0)return
+    const tap=touchTap
+    touchTap=null
+    if(tap.onBtn)return
+
+    const dt=Date.now()-tap.t0
+    const dx=tap.x1-tap.x0
+    const dy=tap.y1-tap.y0
+
+    // Horizontal swipe to turn pages when fit-width (zoom <= 1.08)
+    if(total>1&&zoom<=1.08&&dt<460&&Math.abs(dx)>64&&Math.abs(dx)>Math.abs(dy)*1.55){
+      // Persian RTL natural page turn: swipe right -> next page, swipe left -> previous page
+      if(dx>0&&pageNum<total)goPage(pageNum+1,1)
+      else if(dx<0&&pageNum>1)goPage(pageNum-1,-1)
+      return
+    }
+
+    // Tap (no drag) & no active text selection
+    if(!tap.moved&&dt<320&&!window.getSelection()?.toString().trim()){
+      const now=Date.now()
+      const isDouble=(now-lastTapTime)<300&&Math.hypot(tap.x0-lastTapX,tap.y0-lastTapY)<34
+      if(isDouble){
+        clearTimeout(singleTapTimer)
+        lastTapTime=0
+        const sr=stage.getBoundingClientRect()
+        const pr=paper.getBoundingClientRect()
+        const targetZoom=zoom>1.25?1.0:1.75
+        const anchor=targetZoom===1?null:{
+          rx:clamp((tap.x0-pr.left)/Math.max(1,pr.width),0,1),
+          ry:clamp((tap.y0-pr.top)/Math.max(1,pr.height),0,1),
+          vx:tap.x0-sr.left,
+          vy:tap.y0-sr.top
+        }
+        setZoom(targetZoom,anchor)
+      }else{
+        lastTapTime=now
+        lastTapX=tap.x0
+        lastTapY=tap.y0
+        clearTimeout(singleTapTimer)
+        singleTapTimer=setTimeout(()=>{
+          if(!destroyed&&!window.getSelection()?.toString().trim()){
+            setImmersive(!immersive)
+          }
+        },285)
+      }
+    }
+  },{passive:true})
+
+  stage.addEventListener('touchcancel',()=>{
+    if(pinch)finishPinch()
+    touchTap=null
+  },{passive:true})
+
+  // --- Text Selection -> Instant Highlight ---
+  function checkSelection(){
+    if(tool!=='hand'){selBar.hidden=true;return}
+    const sel=window.getSelection()
+    if(!sel||sel.isCollapsed||!textLayer.contains(sel.anchorNode)){selBar.hidden=true;return}
+    const rect=sel.getRangeAt(0).getBoundingClientRect()
+    const pr=paper.getBoundingClientRect()
+    if(!rect.width){selBar.hidden=true;return}
+    selBar.style.left=clamp(rect.left-pr.left+rect.width/2,44,pr.width-44)+'px'
+    selBar.style.top=Math.max(6,rect.top-pr.top-38)+'px'
+    selBar.hidden=false
+  }
+  document.addEventListener('selectionchange',checkSelection)
+
+  selBar.onclick=()=>{
+    const sel=window.getSelection()
+    if(!sel||sel.isCollapsed)return
+    const rects=[...sel.getRangeAt(0).getClientRects()].filter(r=>r.width>2&&r.height>2)
+    const pr=paper.getBoundingClientRect()
+    const sx=1000/Math.max(1,pr.width)
+    for(const r of rects){
+      const y=(r.top+r.height/2-pr.top)*sx
+      const x1=(r.left-pr.left)*sx, x2=(r.right-pr.left)*sx
+      ;(state.marks[pageNum]??=[]).push({marker:true,color,width:Math.max(12,r.height*sx*0.95),points:[[x1,y],[x2,y]]})
     }
     sel.removeAllRanges()
-    if (selected.length) changeInk([...marks(),...selected])
-    return selected.length > 0
-  }
-  on(control('marker'),'mousedown', e => e.preventDefault())
-
-  function markSearch(scroll = false) {
-    // Persian words can be split across multiple positioned text runs in a PDF.
-    const spans = [...source.querySelectorAll('.kr-text-layer span')]
-    const words = spans.map(span => normalize(span.textContent))
-    const text = words.join('')
-    let hit = query ? text.indexOf(query) : -1, pos = 0
-    spans.forEach((span,i) => {
-      if (hit !== -1 && hit + query.length <= pos) hit = text.indexOf(query,pos)
-      pos += words[i].length
-      span.classList.toggle('kr-hit', hit !== -1 && hit < pos)
-    })
-    if (scroll) source.querySelector('.kr-hit')?.scrollIntoView({block:'center', inline:'center'})
-  }
-  async function renderPdf(no, id) {
-    const page = await pdf.getPage(no)
-    if (generation !== id) return
-    currentPdfPage = page
-    const base = page.getViewport({ scale:1 })
-    pageWidth = base.width
-    pageHeight = base.height
-    const scale = Math.min(2300/pageWidth, 6500/pageHeight, Math.sqrt(9000000/(pageWidth*pageHeight)))
-    const viewport = page.getViewport({ scale })
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.ceil(viewport.width)
-    canvas.height = Math.ceil(viewport.height)
-    renderTask = page.render({ canvasContext:canvas.getContext('2d'), viewport })
-    await renderTask.promise
-    if (generation !== id) return
-    original = canvas
-    const visible = document.createElement('canvas')
-    visible.width = 0
-    source.append(visible)
-    // Render only the passive text layer, never PDF actions, form links or scripts.
-    page.getTextContent().then(async content => {
-      if (generation !== id) return
-      textCache.set(no,textOf(content))
-      if (!content.items.length) return
-      const wrapper = document.createElement('div')
-      wrapper.className = 'kr-text-wrap'
-      const layer = document.createElement('div')
-      layer.className = 'kr-text-layer'
-      layer.dir = 'ltr'
-      wrapper.append(layer)
-      source.append(wrapper)
-      textLayer = new pdfjs.TextLayer({ textContentSource:content, container:layer, viewport:base })
-      await textLayer.render()
-      if (generation === id && query) markSearch(true)
-    }).catch(() => { /* Scanned pages remain readable without a text layer. */ })
+    selBar.hidden=true
+    redoStack[pageNum]=[]
+    drawInk()
+    updateChrome()
+    save()
+    toast('هایلایت ذخیره شد')
   }
 
-  async function display(no) {
-    if (disposed || !loaded) return
-    endStroke()
-    const id = ++generation
-    renderTask?.cancel()
-    textLayer?.cancel()
-    currentPdfPage?.cleanup()
-    undo = []
-    redo = []
-    pageWidth = 0
-    original = null
-    state.page = clamp(Math.round(Number(no)) || 1, 1, state.total)
-    refreshPage()
-    persist()
-    status.textContent = 'در حال بارگذاری صفحه…'
-    status.hidden = false
-    paper.hidden = true
-    source.replaceChildren()
-    try {
-      if (pdf) {
-        await renderPdf(state.page,id)
-      } else if (imageUrl) {
-        const image = new Image()
-        image.alt = book.title
-        image.src = imageUrl
-        await image.decode()
-        pageWidth = image.naturalWidth
-        pageHeight = image.naturalHeight
-        source.append(image)
-      } else {
-        const item = book.pages[state.page-1]
-        const article = document.createElement('article')
-        const heading = document.createElement('h2'), body = document.createElement('p')
-        heading.textContent = item.title
-        body.textContent = item.text
-        article.append(heading,body)
-        source.append(article)
-        await document.fonts.ready
-        if (generation !== id) return
-        paper.hidden = false
-        pageWidth = article.offsetWidth
-        pageHeight = article.offsetHeight
+  // --- Toolbar & Navigation Events ---
+  $('.kr-back').onclick=close
+  $('.kr-theme').onclick=cycleTheme
+  $('.kr-draw-toggle').onclick=()=>setDrawOpen(!drawOpen)
+  $('.kr-side-toggle').onclick=()=>{
+    if(immersive)setImmersive(false)
+    wrap.classList.toggle('side-open')
+  }
+  $('.kr-side-close').onclick=()=>wrap.classList.remove('side-open')
+  backdrop.onclick=()=>wrap.classList.remove('side-open')
+  floatPill.onclick=()=>setImmersive(false)
+
+  $('.kr-bm').onclick=()=>{
+    const i=state.bookmarks.indexOf(pageNum)
+    if(i>=0)state.bookmarks.splice(i,1);else state.bookmarks.push(pageNum)
+    state.bookmarks.sort((a,b)=>a-b)
+    updateChrome()
+    save()
+    toast(i>=0?'نشانک برداشته شد':'صفحه نشانک‌گذاری شد')
+  }
+
+  $('.kr-full').onclick=()=>{
+    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})
+    else wrap.requestFullscreen?.().catch(()=>{})
+  }
+
+  $$('.kr-tool').forEach(b=>b.onclick=()=>setTool(b.dataset.t))
+  $$('.kr-dot').forEach(b=>b.onclick=()=>{
+    color=+b.dataset.c
+    $$('.kr-dot').forEach(d=>d.classList.toggle('on',d===b))
+    if(tool==='hand'||tool==='eraser')setTool('marker')
+  })
+
+  $('.kr-undo').onclick=()=>{
+    const list=state.marks[pageNum]
+    if(!list?.length)return
+    ;(redoStack[pageNum]??=[]).push(list.pop())
+    drawInk();updateChrome();save()
+  }
+  $('.kr-redo').onclick=()=>{
+    const r=redoStack[pageNum]
+    if(!r?.length)return
+    ;(state.marks[pageNum]??=[]).push(r.pop())
+    drawInk();updateChrome();save()
+  }
+  $('.kr-clear').onclick=()=>{
+    if(!state.marks[pageNum]?.length)return
+    if(!window.confirm('همهٔ خط‌کشی‌های این صفحه پاک شود؟'))return
+    redoStack[pageNum]=[]
+    delete state.marks[pageNum]
+    drawInk();updateChrome();save()
+  }
+
+  $('.kr-prev').onclick=()=>goPage(pageNum-1,-1)
+  $('.kr-next').onclick=()=>goPage(pageNum+1,1)
+  range.oninput=()=>{$('.kr-cur-lbl').textContent=fa(+range.value)}
+  range.onchange=()=>goPage(+range.value)
+  $('.kr-page-jump').onclick=openPageJump
+  $('.kr-zout').onclick=()=>setZoom(zoom-0.2)
+  $('.kr-zin').onclick=()=>setZoom(zoom+0.2)
+  $('.kr-zpill').onclick=cycleQuickZoom
+
+  // --- Side Drawer Tabs, Notes & Search ---
+  $$('.kr-tabs button').forEach(b=>b.onclick=()=>{
+    const t=b.dataset.tab
+    $$('.kr-tabs button').forEach(x=>x.classList.toggle('on',x===b))
+    $$('.kr-pane').forEach(p=>p.classList.toggle('on',p.dataset.pane===t))
+  })
+
+  let noteTimer=null
+  $('.kr-textarea').oninput=e=>{
+    const val=e.target.value
+    if(val.trim())state.notes[pageNum]=val;else delete state.notes[pageNum]
+    clearTimeout(noteTimer)
+    noteTimer=setTimeout(()=>{save();refreshMarksUI()},450)
+  }
+
+  $('.kr-export').onclick=()=>{
+    const pages=Object.keys(state.notes).map(Number).sort((a,b)=>a-b)
+    if(!pages.length){toast('یادداشتی برای خروجی گرفتن نیست');return}
+    const out=[book.title,'='.repeat(40),...pages.map(p=>`\n--- صفحهٔ ${p} ---\n${state.notes[p]}`)].join('\n')
+    download((book.title||'notes')+'.txt',out,'text/plain;charset=utf-8')
+  }
+
+  async function runSearch(){
+    const q=norm($('.kr-search-in').value)
+    const box=$('.kr-results')
+    if(!pdf){box.innerHTML='<p class="kr-empty">جستجوی متن فقط برای فایل‌های PDF فعال است.</p>';return}
+    if(!q){box.innerHTML='';return}
+    const token=++searchStop
+    box.innerHTML='<p class="kr-empty">در حال جستجو…</p>'
+    let found=0
+    box.innerHTML=''
+    for(let i=1;i<=total;i++){
+      if(token!==searchStop||destroyed)return
+      if(!(i in textCache)){
+        const pg=await pdf.getPage(i)
+        const tc=await pg.getTextContent()
+        textCache[i]=tc.items.map(x=>x.str).join(' ')
       }
-      if (generation !== id) return
-      ink.setAttribute('viewBox', '0 0 1000 '+(1000*pageHeight/pageWidth))
-      drawInk()
-      layout()
-      status.hidden = true
-      paper.hidden = false
-      view.scrollTop = 0
-      view.scrollLeft = 0
-    } catch (error) {
-      if (generation !== id) return
-      status.textContent = 'نمایش این صفحه ممکن نیست. صفحهٔ دیگری را امتحان کن.'
-      console.warn('Reader page',error)
-    }
-  }
-
-  function pageLink(container, no, detail = '') {
-    const link = document.createElement('button')
-    link.type = 'button'
-    link.dataset.page = no
-    link.className = 'kr-link'
-    link.classList.toggle('kr-current', no === state.page)
-    const page = document.createElement('strong')
-    page.textContent = 'صفحهٔ ' + fa(no)
-    const text = document.createElement('span')
-    text.textContent = detail
-    link.append(page, text)
-    container.append(link)
-  }
-  function showPages() {
-    contents.innerHTML = '<div class="kr-grid"></div>'
-    const grid = $('.kr-grid')
-    for (let n = 1; n <= state.total; n++) {
-      const item = document.createElement('button')
-      item.type = 'button'
-      item.dataset.page = n
-      item.textContent = fa(n)
-      if (state.bookmarks.includes(n)) item.classList.add('kr-tag')
-      if (state.page === n) item.classList.add('kr-current')
-      grid.append(item)
-    }
-    const selected = $('.kr-current')
-    if (selected) contents.scrollTop = selected.offsetTop - contents.clientHeight / 2
-  }
-  function listNotes() {
-    const list = $('.kr-list')
-    list.replaceChildren()
-    const pages = [...new Set([...Object.keys(state.notes).map(Number), ...state.bookmarks, ...Object.keys(state.marks).map(Number)])]
-    if (!pages.length) list.textContent = 'هنوز یادداشت، نشانک یا خطی ثبت نکرده‌ای.'
-    for (const n of pages.sort((a,b) => a-b)) {
-      const info = [state.bookmarks.includes(n) ? 'نشانک' : '',
-        state.marks[n]?.length ? fa(state.marks[n].length)+' خط' : '', state.notes[n]]
-      pageLink(list, n, info.filter(Boolean).join(' · '))
-    }
-    control('export').disabled = !Object.keys(state.notes).length
-    control('delete').disabled = !state.notes[state.page]
-  }
-  function showNotes() {
-    contents.innerHTML = `<label class="kr-label" for="kr-note">یادداشت صفحهٔ ${fa(state.page)}</label>
-      <textarea id="kr-note" placeholder="نکته‌ای بنویس…" rows="5"></textarea>
-      <div class="kr-actions">
-        ${button('done','check','ذخیرهٔ یادداشت','ذخیره')}
-        ${button('delete','trash-2','حذف یادداشت این صفحه')}
-        ${button('export','download','دانلود همهٔ یادداشت‌ها','دریافت')}
-      </div>
-      <strong class="kr-label">یادداشت‌ها و نشانک‌ها</strong><div class="kr-list"></div>`
-    $('#kr-note').value = state.notes[state.page] || ''
-    $('#kr-note').oninput = e => {
-      const note = e.target.value
-      if (note.trim()) state.notes[state.page] = note
-      else delete state.notes[state.page]
-      listNotes()
-      persist()
-    }
-    listNotes()
-  }
-  function exportNotes() {
-    const content = [book.title, ...Object.entries(state.notes).map(([n,note]) => 'صفحهٔ '+fa(n)+'\n'+note)]
-    const a = document.createElement('a')
-    a.download = book.title + ' - یادداشت‌ها.txt'
-    a.href = URL.createObjectURL(new Blob(['\ufeff'+content.join('\n\n')], {type:'text/plain;charset=utf-8'}))
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href),3000)
-  }
-  function showSearch() {
-    contents.innerHTML = `<form class="kr-search"><input type="search" aria-label="عبارت جست‌وجو" required placeholder="جست‌وجو در متن و یادداشت‌ها">
-      <button type="submit" aria-label="جست‌وجو">${icon('search',18)}</button></form>
-      <p class="kr-hint" role="status">در صفحه‌های اسکن‌شده فقط یادداشت‌ها جست‌وجو می‌شوند.</p>
-      <div class="kr-list"></div>`
-    const input = $('.kr-search input')
-    input.value = searchText
-    input.focus()
-    $('.kr-search').onsubmit = e => {
-      e.preventDefault()
-      searchText = input.value
-      search()
-    }
-    if (searchText) search()
-  }
-  async function search() {
-    const id = ++searchId
-    const hint = $('.kr-hint'), list = $('.kr-list')
-    list.replaceChildren()
-    query = normalize(searchText)
-    markSearch()
-    if (!query) { hint.textContent = 'عبارت جست‌وجو را بنویس.'; return }
-    let count = 0, readable = 0
-    for (let n = 1; n <= state.total; n++) {
-      hint.textContent = 'در حال جست‌وجو، صفحهٔ '+fa(n)+' از '+fa(state.total)
-      if (!textCache.has(n) && pdf) {
-        try {
-          const page = await pdf.getPage(n)
-          if (id !== searchId) return
-          textCache.set(n, textOf(await page.getTextContent()))
-        } catch { /* Continue with notes on an unreadable page. */ }
-      }
-      if (id !== searchId) return
-      const item = book.pages?.[n-1]
-      const text = textCache.get(n) || (item ? [item.title,item.text].join(' ') : '')
-      if (text.trim()) readable++
-      const note = state.notes[n] || ''
-      const found = normalize(note).includes(query) ? note : text
-      const pos = normalize(found).indexOf(query)
-      if (pos >= 0) {
-        count++
-        let start = 0, posLeft = pos
-        while (posLeft > 0 && start < found.length) posLeft -= normalize(found[start++]).length
-        pageLink(list,n,(start > 30 ? '…' : '')+found.slice(Math.max(start-30,0),start+75))
+      const txt=textCache[i], n=norm(txt), pos=n.indexOf(q)
+      if(pos>=0){
+        found++
+        const snip=txt.slice(Math.max(0,pos-35),pos+75)
+        const item=el('button','kr-hit',`<b>صفحهٔ ${fa(i)}</b><span>…${esc(snip)}…</span>`)
+        item.type='button'
+        item.onclick=()=>{goPage(i);if(isMobile())wrap.classList.remove('side-open')}
+        box.append(item)
       }
     }
-    hint.textContent = (count ? fa(count)+' صفحه پیدا شد.' : 'نتیجه‌ای پیدا نشد.') +
-      (readable < state.total ? ' صفحات تصویری متن قابل جست‌وجو ندارند.' : '')
+    if(!found&&token===searchStop)box.innerHTML='<p class="kr-empty">نتیجه‌ای پیدا نشد.</p>'
   }
-  const titles = {pages:'فهرست صفحه‌ها', notes:'دفتر مطالعه', search:'جست‌وجو'}
-  function openPanel(name, keepHits = false) {
-    ++searchId
-    panelName = panelName === name ? '' : name
-    panel.hidden = !panelName
-    $('.kr-heading strong').textContent = titles[panelName] || ''
-    if (panelName !== 'search' && query && !keepHits) { query = ''; markSearch() }
-    if (panelName === 'pages') showPages()
-    if (panelName === 'notes') { showNotes(); $('#kr-note').focus() }
-    if (panelName === 'search') showSearch()
-    refreshTools()
-  }
-  function bookmark() {
-    const index = state.bookmarks.indexOf(state.page)
-    if (index >= 0) state.bookmarks.splice(index,1)
-    else state.bookmarks.push(state.page)
-    refreshTools()
-    if (panelName === 'notes') listNotes()
-    if (panelName === 'pages') showPages()
-    persist()
-    toast(index >= 0 ? 'نشانک حذف شد' : 'صفحه به نشانک‌ها اضافه شد')
-  }
-  async function fullScreen() {
-    try {
-      if (document.fullscreenElement === reader) await document.exitFullscreen()
-      else await reader.requestFullscreen()
-    } catch { toast('نمایش تمام‌صفحه در این مرورگر در دسترس نیست.') }
-  }
+  $('.kr-search-go').onclick=runSearch
+  $('.kr-search-in').onkeydown=e=>{if(e.key==='Enter')runSearch()}
 
-  const actions = {
-    exit: () => { endStroke(); close() },
-    dismiss: () => openPanel(''),
-    search: () => openPanel('search'), pages: () => openPanel('pages'), notes: () => openPanel('notes'),
-    prev: () => { if (state.page > 1) display(state.page-1) },
-    next: () => { if (state.page < state.total) display(state.page+1) },
-    in: () => changeZoom(zoom+20), out: () => changeZoom(zoom-20), fit: () => changeZoom(100),
-    bookmark, full: fullScreen, export: exportNotes,
-    done: () => { persist(); openPanel(''); toast('یادداشت به‌روز شد') },
-    delete: () => {
-      if (!confirm('یادداشت این صفحه حذف شود؟')) return
-      delete state.notes[state.page]
-      persist()
-      showNotes()
-    },
-    night: () => {
-      const night = reader.classList.toggle('kr-night')
-      control('night').innerHTML = icon(night ? 'sun' : 'moon',19)
-      setActive('night', night)
-    },
-    undo: () => { if (undo.length) { redo.push(marks()); applyInk(undo.pop()) } },
-    redo: () => { if (redo.length) { undo.push(marks()); applyInk(redo.pop()) } },
-    clear: () => { if (marks().length) changeInk([]) },
-  }
-  on(reader, 'click', event => {
-    const b = event.target.closest('button')
-    if (!b || b.disabled || disposed) return
-    const action = b.dataset.do
-    if (action === 'exit') { actions.exit(); return }
-    if (!loaded) return
-    if (b.dataset.page) {
-      const no = +b.dataset.page
-      if (matchMedia('(max-width: 760px)').matches) openPanel('', panelName === 'search')
-      if (state.page !== no) display(no)
-      else if (query) markSearch(true)
-      else view.scrollTop = 0
-    } else if (['hand','marker','pen','eraser'].includes(action)) {
-      if (action === 'marker' && highlightSelection()) return
-      tool = tool === action ? 'hand' : action
-      refreshTools()
-    } else if (action?.startsWith('color-')) {
-      const idx = +action.slice(6)
-      if (tool === 'pen') penColor = idx
-      else { markerColor = idx; tool = 'marker' }
-      refreshTools()
-    } else actions[action]?.()
-  })
-  on(document, 'fullscreenchange', () => {
-    control('full').innerHTML = icon(document.fullscreenElement === reader ? 'minimize' : 'maximize',19)
-  })
-  control('full').hidden = !document.fullscreenEnabled
-  on($('.kr-jump'), 'submit', e => {
-    e.preventDefault()
-    if (!loaded) return
-    const no = Number(digits(jump.value))
-    if (Number.isInteger(no) && no >= 1 && no <= state.total) display(no)
-    else { toast('شمارهٔ صفحه باید بین ۱ تا '+fa(state.total)+' باشد.'); jump.value = fa(state.page) }
-    jump.blur()
-  })
-  on(jump, 'focus', () => jump.select())
-  on(jump, 'blur', () => { if (loaded) jump.value = fa(state.page) })
-  on(slider, 'input', () => { jump.value = fa(slider.value) })
-  on(slider, 'change', () => display(+slider.value))
-  on(document, 'keydown', e => {
-    if (!loaded || disposed || !reader.isConnected || e.altKey || e.defaultPrevented) return
-    if (e.key === 'Escape') {
-      if (panelName || query) openPanel('')
-      else { tool = 'hand'; refreshTools() }
-      return
+  // --- Desktop Keyboard & Resize ---
+  const onKey=e=>{
+    if(e.target.matches('input,textarea'))return
+    if(e.key==='ArrowLeft')goPage(pageNum+1,1)
+    else if(e.key==='ArrowRight')goPage(pageNum-1,-1)
+    else if(e.key==='+'||e.key==='=')setZoom(zoom+0.2)
+    else if(e.key==='-')setZoom(zoom-0.2)
+    else if(e.key==='0')setZoom(1)
+    else if(e.key==='Escape'){
+      if(wrap.classList.contains('side-open'))wrap.classList.remove('side-open')
+      else if(immersive)setImmersive(false)
+      else close()
     }
-    if (e.target.closest('input,textarea,[contenteditable]')) return
-    const key = e.key.toLowerCase()
-    const cmd = e.ctrlKey || e.metaKey
-    const action = cmd ? ({f:'search',z:e.shiftKey?'redo':'undo',y:'redo'})[key]
-      : ({arrowleft:'next',arrowright:'prev',pagedown:'next',pageup:'prev','+':'in','-':'out'})[key]
-    if (action) { e.preventDefault(); actions[action]() }
-  })
+  }
+  window.addEventListener('keydown',onKey)
 
-  function dispose() {
-    if (disposed) return
-    endStroke()
-    disposed = true
-    ++generation
-    ++searchId
-    abort.abort()
-    resize.disconnect()
-    if (document.fullscreenElement === reader) document.exitFullscreen().catch(() => {})
-    renderTask?.cancel()
-    textLayer?.cancel()
-    task?.destroy().catch(() => {})
-    if (imageUrl) URL.revokeObjectURL(imageUrl)
-    original = null
-    source.replaceChildren()
-    textCache.clear()
+  let resizeTimer=null, lastW=stage.clientWidth
+  const onResize=()=>{
+    if(Math.abs(stage.clientWidth-lastW)<8)return
+    lastW=stage.clientWidth
+    clearTimeout(resizeTimer)
+    resizeTimer=setTimeout(()=>renderPage(),180)
   }
-  try {
-    if (book.format === 'pdf') {
-      pdfjs = await import('./vendor/pdf.mjs')
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.mjs',import.meta.url).href
-      task = pdfjs.getDocument({
-        data: await book.blob.arrayBuffer(),
-        isEvalSupported:false,
-        wasmUrl:new URL('./vendor/wasm/',import.meta.url).href,
-        standardFontDataUrl:new URL('./vendor/standard_fonts/',import.meta.url).href
-      })
-      pdf = await task.promise
-      state.total = pdf.numPages
-    } else if (book.format === 'text' && book.pages?.length) state.total = book.pages.length
-    else {
-      imageUrl = URL.createObjectURL(book.blob)
-      state.total = 1
-    }
-    if (!reader.isConnected) { dispose(); return dispose }
-    loaded = true
-    await display(state.page || 1)
-  } catch (error) {
-    status.textContent = error.name === 'PasswordException' ?
-      'برای مطالعه، نسخهٔ بدون رمز فایل را وارد کن.' : 'فایل قابل خواندن نیست. نسخهٔ سالم فایل را وارد کن.'
-    console.warn('Reader',error)
+  window.addEventListener('resize',onResize)
+
+  setTool('hand')
+  buildGrid()
+  await renderPage()
+
+  return ()=>{
+    destroyed=true
+    searchStop++
+    clearTimeout(noteTimer)
+    clearTimeout(resizeTimer)
+    clearTimeout(hudTimer)
+    clearTimeout(singleTapTimer)
+    window.removeEventListener('keydown',onKey)
+    window.removeEventListener('resize',onResize)
+    document.removeEventListener('selectionchange',checkSelection)
+    try{renderTask?.cancel()}catch{}
+    pdf?.destroy()
+    if(blobUrl)URL.revokeObjectURL(blobUrl)
   }
-  return dispose
 }

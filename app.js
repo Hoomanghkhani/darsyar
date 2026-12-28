@@ -4,12 +4,14 @@ import {init,state,save,catalog,books,getBlob,addFiles,transact,paperTitle,quali
 import {openReader} from './reader.js'
 import {setup,runExam,history,report,expire,archiveList} from './exam.js'
 import {renderFlashcards,flashcardStats} from './flashcards.js'
+import {renderPlanner,plannerSummary} from './planner.js'
 
 const root=$('#main')
 const tabs=[
   ['home','house','خانه'],
+  ['planner','list-checks','تسک‌مستر'],
   ['library','book-open-text','درس‌خوان'],
-  ['exam','clipboard-list','شبیه‌ساز کنکور'],
+  ['exam','clipboard-list','شبیه‌ساز'],
   ['flashcards','layers-3','فلش‌کارت']
 ]
 let cleanup,routeId=0,previous='home',libQuery='',libSubcat='',libTab='subjects',limit=36
@@ -264,17 +266,19 @@ function home(){
   const active=state.session
   const recent=recentBooks().find(b=>state.reading[b.id]?.time)
   const fc=flashcardStats()
+  const pm=plannerSummary()
   const readingCount=Object.keys(state.reading).length
   const examCount=state.history.length
   const userName=connection.user?.displayName||''
   const daysLeft=daysToKonkoor()
+  const nextM=pm.nextMission
 
   root.innerHTML=`
     <section class="home-hero">
       <div class="home-hero-copy">
         <span class="eyebrow">${icon('graduation-cap',15)} کنکور ارشد کامپیوتر (۱۲۷۷) و IT (۱۲۷۶)</span>
         <h1>${userName?`سلام ${esc(userName)}، آمادهٔ مطالعه هستی؟`:'امروز از کجا شروع می‌کنی؟'}</h1>
-        <p>همهٔ منابع دسته‌بندی‌شده، شبیه‌ساز دفترچهٔ کامل کنکور (۳۹ دوره) و فلش‌کارت‌های مرور فاصله‌دار در یک فضای یکپارچه.</p>
+        <p>تسک‌مستر هوشمند اولویت‌دار، کتابخانهٔ منظم ۱۶ درس، شبیه‌ساز دفترچهٔ کامل کنکور (۳۹ دوره) و فلش‌کارت‌های مرور فاصله‌دار.</p>
       </div>
       <div class="home-countdown">
         <strong>${fa(daysLeft)}</strong>
@@ -282,7 +286,26 @@ function home(){
       </div>
     </section>
 
-    <div class="home-telemetry">
+    <section class="home-mission ${pm.coach.tone==='warn'?'warn':''}">
+      <div class="home-mission-body">
+        <div class="home-mission-top">
+          <span class="tm-coach-badge">${icon(pm.coach.tone==='warn'?'circle-alert':'target',14)} ${pm.coach.badge}</span>
+          ${nextM?`<span class="tm-prio p${nextM.priority}">P${fa(nextM.priority)} ${nextM.priority===1?'حیاتی':nextM.priority===2?'مهم':'کم‌ضرر'}</span>`:''}
+        </div>
+        <h3>${nextM?`ماموریت پیشنهادی الان: ${esc(nextM.title)}`:esc(pm.coach.title)}</h3>
+        <p>${nextM?`${esc(nextM.subject)} · حدود ${fa(nextM.minutes)} دقیقه · ${pm.overdueP1?`${fa(pm.overdueP1)} تسک حیاتی عقب‌افتاده`:`${fa(pm.todayDone)} از ${fa(pm.todayTotal)} ماموریت امروز تکمیل شده`}`:esc(pm.coach.body)}</p>
+      </div>
+      <div class="home-mission-actions">
+        ${nextM?`<a class="btn" href="${esc(nextM.target)}">${icon('play',16)} شروع مطالعه</a>`:''}
+        <a class="btn ${nextM?'outline':''}" href="#planner">${icon('list-checks',16)} تسک‌مستر امروز</a>
+      </div>
+    </section>
+
+    <div class="home-telemetry quad">
+      <a class="tele-card" href="#planner">
+        <div class="tele-ic rose">${icon('list-checks',20)}</div>
+        <div><strong>${fa(pm.todayDone)}/${fa(pm.todayTotal)}</strong><span>ماموریت امروز</span></div>
+      </a>
       <a class="tele-card" href="#flashcards">
         <div class="tele-ic teal">${icon('layers-3',20)}</div>
         <div><strong>${fa(fc.dueOrNew)}</strong><span>فلش‌کارت آمادهٔ مرور</span></div>
@@ -639,11 +662,12 @@ function accountPanel(){
 
 function settings(){
   const d=modal('پشتیبان و داده‌ها',`
-    <p>پشتیبان شامل یادداشت‌ها، منتخب‌ها، کارنامه‌ها و پیشرفت فلش‌کارت‌هاست.</p>
+    <p>پشتیبان شامل یادداشت‌ها، منتخب‌ها، کارنامه‌ها، فلش‌کارت‌ها و پیشرفت تسک‌مستر است.</p>
     <div class="actions"><button id="backup" class="btn">${icon('download')} دریافت پشتیبان</button>
     <label class="btn light picker">${icon('upload')} بازیابی<input type="file" id="restore" accept=".json"></label></div>`)
   $('#backup').onclick=()=>download('darsyar-backup.json',JSON.stringify({
-    version:1,reading:state.reading,favorites:state.favorites,history:state.history,cards:state.cards||{},customCards:state.customCards||[]
+    version:1,reading:state.reading,favorites:state.favorites,history:state.history,
+    cards:state.cards||{},customCards:state.customCards||[],planner:state.planner||null
   }))
   $('#restore').onchange=async e=>{
     try {
@@ -653,10 +677,11 @@ function settings(){
         if(!/^(?:key-)?[a-f0-9]{64}$/.test(id)||!Array.isArray(r.bookmarks)||!r.notes||!r.marks||!Number.isInteger(r.page))throw Error()
       }
       if(!obj.history.every(x=>typeof x.id==='string'&&Array.isArray(x.items)&&Array.isArray(x.groups)&&x.answers&&x.flags))throw Error()
-      confirmBox('بازیابی پشتیبان','یادداشت‌ها، منتخب‌ها، کارنامه‌ها و فلش‌کارت‌های فعلی با محتوای فایل جایگزین می‌شوند.','بازیابی',async()=>{
+      confirmBox('بازیابی پشتیبان','یادداشت‌ها، منتخب‌ها، کارنامه‌ها، فلش‌کارت‌ها و تسک‌مستر فعلی با محتوای فایل جایگزین می‌شوند.','بازیابی',async()=>{
         for(const k of ['reading','favorites','history'])state[k]=obj[k]
         state.cards=obj.cards&&typeof obj.cards==='object'?obj.cards:{}
         state.customCards=Array.isArray(obj.customCards)?obj.customCards:[]
+        state.planner=obj.planner&&typeof obj.planner==='object'?obj.planner:null
         await save()
         d.close()
         render()
@@ -711,6 +736,7 @@ async function render(){
     let done
     if(!catalog.keys.length&&(route==='archive'||(route==='exam'&&!state.session)))return libraryGate()
     switch(route){
+      case 'planner':renderPlanner(root);break
       case 'library':library(a);break
       case 'notes':notes();break
       case 'flashcards':renderFlashcards(root);break
@@ -735,7 +761,7 @@ try {
   window.addEventListener('connection-change',statusLabel)
   window.addEventListener('access-needed',()=>{if(pages&&!connection.active)render();else accountPanel()})
   window.addEventListener('study-updated',()=>{
-    if(!$('#dialog').open&&(pages&&!connection.active||['','#home','#notes','#library','#history','#flashcards'].includes(location.hash)))render()
+    if(!$('#dialog').open&&(pages&&!connection.active||['','#home','#planner','#notes','#library','#history','#flashcards'].includes(location.hash)))render()
   })
   $('#dialog').addEventListener('close',()=>queue(400))
   window.addEventListener('hashchange',render)
