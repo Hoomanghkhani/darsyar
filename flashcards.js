@@ -4,9 +4,10 @@ import {$,$$,confirmBox,esc,fa,icon,modal,norm,option,toast} from './ui.js'
 const DAY = 24 * 60 * 60 * 1000
 const ALLOWED_TAGS = new Set(['DIV','B','STRONG','I','EM','BR','CODE','SPAN','P','UL','LI'])
 const SUBJECT_LIST = [
-  'مبانی برنامه‌سازی','ساختمان داده و طراحی الگوریتم','سیستم‌عامل','پایگاه داده',
-  'شبکه‌های کامپیوتری','معماری کامپیوتر','مدار منطقی','ریاضیات گسسته',
-  'نظریه زبان‌ها و ماشین‌ها','هوش مصنوعی','آمار و احتمال مهندسی','جبر خطی','زبان انگلیسی','عمومی'
+  'مبانی برنامه‌سازی','ساختمان داده و طراحی الگوریتم','سیستم‌عامل','مدار منطقی',
+  'معماری کامپیوتر','پایگاه داده','شبکه‌های کامپیوتری','هوش مصنوعی',
+  'مهندسی نرم‌افزار','نظریه زبان‌ها و ماشین‌ها','اصول و مبانی مدیریت',
+  'ریاضیات گسسته','آمار و احتمال مهندسی','ریاضی عمومی','جبر خطی','زبان انگلیسی','عمومی'
 ]
 
 let studySession = null
@@ -291,7 +292,12 @@ async function importTsvFile(host, file){
   else if(hay.includes('مدار')) subject = 'مدار منطقی'
   else if(hay.includes('گسسته')) subject = 'ریاضیات گسسته'
   else if(hay.includes('نظریه')) subject = 'نظریه زبان‌ها و ماشین‌ها'
-  else if(hay.includes('هوش')) subject = 'هوش مصنوعی'
+  else if(hay.includes('هوش') || hay.includes('یادگیری ماشین')) subject = 'هوش مصنوعی'
+  else if(hay.includes('نرم‌افزار') || hay.includes('نرم افزار')) subject = 'مهندسی نرم‌افزار'
+  else if(hay.includes('مدیریت')) subject = 'اصول و مبانی مدیریت'
+  else if(hay.includes('آمار') || hay.includes('احتمال')) subject = 'آمار و احتمال مهندسی'
+  else if(hay.includes('ریاضی عمومی') || hay.includes('ریاضی ۲')) subject = 'ریاضی عمومی'
+  else if(hay.includes('جبر')) subject = 'جبر خطی'
   else if(hay.includes('زبان') || hay.includes('504') || hay.includes('۵۰۴')) subject = 'زبان انگلیسی'
   for(const c of added) c.subject = subject
   state.customCards = [...added, ...(state.customCards || [])]
@@ -446,7 +452,15 @@ function renderBrowseDeck(host, deck){
   })
 }
 
-export function renderFlashcards(host){
+export function renderFlashcards(host, subjectParam = ''){
+  if(subjectParam){
+    const decoded = decodeURIComponent(subjectParam)
+    if(decoded && decoded !== activeSubject){
+      activeSubject = decoded
+      studySession = null
+      browseDeck = null
+    }
+  }
   if(studySession){
     renderStudyView(host)
     return
@@ -462,15 +476,17 @@ export function renderFlashcards(host){
   const subjects = ['همه', ...new Set(decks.map(d => d.subject))]
   if(!subjects.includes(activeSubject)) activeSubject = 'همه'
   const visible = decks.filter(d => activeSubject === 'همه' || d.subject === activeSubject)
+  const visibleCards = visible.flatMap(d => d.cards)
+  const visibleReady = visible.reduce((sum, d) => sum + d.due + d.fresh, 0)
 
   host.innerHTML = `
     <section class="fc-hero">
       <div class="fc-hero-copy">
         <span class="eyebrow">${icon('layers-3', 14)} مرور فاصله‌دار هوشمند (SM-2)</span>
-        <h1>فلش‌کارت‌های کنکور ۱۴۰۶</h1>
-        <p>نکات طلایی جزوه‌ها و کتاب‌ها با زمان‌بندی هوشمند؛ هر بار فقط کارت‌هایی که نزدیک به فراموشی هستند را مرور کن.</p>
+        <h1>${activeSubject === 'همه' ? 'فلش‌کارت‌های کنکور ۱۴۰۶' : `فلش‌کارت‌های ${esc(activeSubject)}`}</h1>
+        <p>نکات طلایی هر ۱۶ درس کنکور ارشد با زمان‌بندی هوشمند؛ هر بار فقط کارت‌هایی که نزدیک به فراموشی هستند را مرور کن.</p>
         <div class="actions">
-          <button class="btn" id="fcStudyAll" ${stats.total ? '' : 'disabled'}>${icon('zap', 17)} ${stats.dueOrNew ? `شروع مرور امروز (${fa(stats.dueOrNew)} کارت)` : 'مرور آزاد همهٔ کارت‌ها'}</button>
+          <button class="btn" id="fcStudyAll" ${visibleCards.length ? '' : 'disabled'}>${icon('zap', 17)} ${visibleReady ? `شروع مرور ${activeSubject === 'همه' ? 'امروز' : activeSubject} (${fa(visibleReady)} کارت)` : 'مرور آزاد این کارت‌ها'}</button>
           <button class="btn light" id="fcNew">${icon('plus', 17)} ساخت کارت جدید</button>
           <button class="btn light" id="fcImport">${icon('file-up', 17)} ورود فایل TSV</button>
         </div>
@@ -515,9 +531,9 @@ export function renderFlashcards(host){
   `
 
   $('#fcStudyAll', host).onclick = () => {
-    const all = allFlashcards()
-    if(!all.length) return
-    startStudy(host, 'مرور جامع امروز', all, stats.dueOrNew === 0)
+    if(!visibleCards.length) return
+    const label = activeSubject === 'همه' ? 'مرور جامع امروز' : `مرور ${activeSubject}`
+    startStudy(host, label, visibleCards, visibleReady === 0)
   }
   $('#fcNew', host).onclick = () => openAddCardModal(host)
   $('#fcImport', host).onclick = () => $('#fcTsvInput', host).click()

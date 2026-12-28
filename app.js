@@ -739,7 +739,7 @@ async function render(){
       case 'planner':renderPlanner(root);break
       case 'library':library(a);break
       case 'notes':notes();break
-      case 'flashcards':renderFlashcards(root);break
+      case 'flashcards':renderFlashcards(root,a);break
       case 'archive':archive();break
       case 'exam':setup(root,a,b);break
       case 'session':done=await runExam(root);break
