@@ -304,7 +304,7 @@ function home(){
     <div class="home-telemetry quad">
       <a class="tele-card" href="#planner">
         <div class="tele-ic rose">${icon('list-checks',20)}</div>
-        <div><strong>${fa(pm.todayDone)}/${fa(pm.todayTotal)}</strong><span>ماموریت امروز</span></div>
+        <div><strong>${fa(pm.todayPct)}٪</strong><span>امروز (${fa(pm.todayMinsDone)} از ${fa(pm.todayMinsTotal)} دقیقه)</span></div>
       </a>
       <a class="tele-card" href="#flashcards">
         <div class="tele-ic teal">${icon('layers-3',20)}</div>

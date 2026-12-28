@@ -108,10 +108,12 @@ function mergePlanner(b, l, r) {
   })
   const done = fields(base.done, left.done, right.done, latestNum)
   const skipped = fields(base.skipped, left.skipped, right.skipped, latestNum)
+  const progress = fields(base.progress, left.progress, right.progress, latestNum)
   const customMap = fields(byId(base.custom), byId(left.custom), byId(right.custom), latestCustom)
   const custom = Object.values(customMap).sort((a, c) => (c.created ?? 0) - (a.created ?? 0) || compare(a.id, c.id))
   if (Object.keys(done).length) merged.done = done
   if (Object.keys(skipped).length) merged.skipped = skipped
+  if (Object.keys(progress).length) merged.progress = progress
   if (custom.length) merged.custom = custom
   const updated = Math.max(base.updated ?? 0, left.updated ?? 0, right.updated ?? 0)
   if (updated > 0 || left.updated !== undefined || right.updated !== undefined) merged.updated = updated

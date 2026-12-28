@@ -25,7 +25,8 @@
   background:#ffffffd9;border:1px solid #d9e7e4;border-radius:14px;padding:11px 14px;
   display:flex;flex-direction:column;gap:2px;
 }
-.tm-metric strong{font-size:1.3rem;font-weight:880;color:var(--ink);line-height:1.2}
+.tm-metric strong{font-size:1.25rem;font-weight:880;color:var(--ink);line-height:1.2}
+.tm-metric strong small{font-size:.76rem;font-weight:650;color:var(--fg)}
 .tm-metric span{font-size:.77rem;color:var(--fg);font-weight:600}
 .tm-today-bar{display:flex;align-items:center;gap:12px}
 .tm-today-bar .bar{flex:1;height:8px;background:#ffffffb8}
@@ -78,8 +79,9 @@
 .tm-task.p1{border-right-color:#d64045}
 .tm-task.p2{border-right-color:#d97706}
 .tm-task.p3{border-right-color:#64748b}
-.tm-task.done{background:#f6fbf9;border-color:#cfe7df;opacity:.76}
+.tm-task.done{background:#f6fbf9;border-color:#cfe7df;opacity:.78}
 .tm-task.done h3{text-decoration:line-through;color:var(--fg)}
+.tm-task.inprog{background:#f8fcff;border-color:#b9daf0}
 
 .tm-check{
   width:38px;height:38px;border-radius:12px;border:2px solid #bfd1d8;background:white;
@@ -88,7 +90,28 @@
 }
 .tm-check:hover{border-color:var(--accent);transform:scale(1.04)}
 .tm-check[aria-pressed="true"]{background:#0d9468;border-color:#0d9468}
-.tm-task.p1 .tm-check:not([aria-pressed="true"]){border-color:#e58b8e}
+.tm-task.inprog .tm-check{border-color:#0b7c71;background:#e6f6f2;color:#075d56}
+.tm-chk-pct{font-size:.66rem;font-weight:820;letter-spacing:-.02em}
+.tm-task.p1 .tm-check:not([aria-pressed="true"]):not(.inprog){border-color:#e58b8e}
+
+.tm-doing{font-size:.72rem;font-weight:780;background:#e0f2fe;color:#0369a1;padding:2px 7px;border-radius:6px}
+
+/* Per-Task Interactive Progress Bar */
+.tm-task-prog{display:flex;align-items:center;gap:10px;margin-top:9px}
+.tm-mini-bar{flex:1;height:6px;background:#e7eff3;border-radius:999px;overflow:hidden;min-width:60px}
+.tm-mini-bar span{display:block;height:100%;background:linear-gradient(90deg,#08796d,#14b89c);border-radius:999px;transition:width .2s ease}
+.tm-task.inprog .tm-mini-bar span{background:linear-gradient(90deg,#0284c7,#0ea5e9)}
+.tm-steps{display:inline-flex;gap:4px;flex:none}
+.tm-step{
+  min-width:34px;height:24px;padding:0 6px;border-radius:7px;
+  font-size:.71rem;font-weight:700;color:var(--fg);background:#f2f6f8;border:1px solid #dce6ec;
+  transition:background .12s,color .12s,border-color .12s;
+}
+.tm-step:hover{border-color:var(--accent);color:var(--deep)}
+.tm-step.on{background:#dff4ee;border-color:#9ed7c9;color:#075d56}
+.tm-step.exact{background:#08796d;border-color:#08796d;color:white}
+.tm-task.inprog .tm-step.on{background:#e0f2fe;border-color:#7dd3fc;color:#0369a1}
+.tm-task.inprog .tm-step.exact{background:#0284c7;border-color:#0284c7;color:white}
 
 .tm-task-body{min-width:0}
 .tm-task-body h3{font-size:.97rem;font-weight:700;color:var(--ink);line-height:1.55;margin-top:5px}
@@ -130,10 +153,12 @@
 .tm-subj-card p{font-size:.82rem;color:var(--fg);line-height:1.65}
 .tm-subj-prog{margin-top:auto;display:grid;gap:5px;padding-top:4px}
 .tm-subj-prog>div:last-child{display:flex;justify-content:space-between;font-size:.78rem;color:var(--fg)}
+.tm-subj-links{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;padding-top:6px;border-top:1px dashed #e7eef2}
 .tm-subj-link{
-  margin-top:4px;display:inline-flex;align-items:center;gap:4px;
-  color:var(--deep);font-size:.83rem;font-weight:720;
+  display:inline-flex;align-items:center;gap:4px;
+  color:var(--deep);font-size:.82rem;font-weight:720;
 }
+.tm-subj-link.fc{color:#b45c09}
 .tm-subj-link:hover{text-decoration:underline;text-underline-offset:4px}
 
 /* 19-Week Phases */
