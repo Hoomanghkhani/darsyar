@@ -1,0 +1,62 @@
+{
+  "id": "./",
+  "name": "درس‌یار کنکور ۱۴۰۶",
+  "short_name": "درس‌یار",
+  "description": "تسک‌مستر هوشمند، کتاب‌خوان PDF ویژه مترو، شبیه‌ساز کنکور ارشد و فلش‌کارت SM-2",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "theme_color": "#08796e",
+  "background_color": "#f6f8fa",
+  "categories": ["education", "books", "productivity"],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "تسک‌مستر امروز",
+      "short_name": "تسک‌مستر",
+      "url": "./#planner",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "فلش‌کارت مترو",
+      "short_name": "فلش‌کارت",
+      "url": "./#flashcards",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "درس‌خوان و کتابخانه",
+      "short_name": "درس‌خوان",
+      "url": "./#library",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "شبیه‌ساز کنکور",
+      "short_name": "شبیه‌ساز",
+      "url": "./#exam",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

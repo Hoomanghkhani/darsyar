@@ -92,13 +92,53 @@ export function save(finished){
 }
 export const sha=async file=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('')
 const recent=new Map()
+const OFFLINE_INDEX_KEY='offline-book-cache'
+const OFFLINE_MAX_BYTES=95*1024*1024
+const OFFLINE_MAX_ITEMS=8
+
+async function readOfflineBook(target){
+  try{return await transact('files','get','cache:'+target)||null}
+  catch{return null}
+}
+
+async function storeOfflineBook(target,blob){
+  if(!blob||blob.size>45*1024*1024)return
+  try{
+    let idx=await transact('records','get',OFFLINE_INDEX_KEY)
+    if(!Array.isArray(idx))idx=[]
+    idx=idx.filter(x=>x.key!==target)
+    idx.push({key:target,size:blob.size})
+    while(idx.length>OFFLINE_MAX_ITEMS||(idx.length>1&&idx.reduce((s,x)=>s+x.size,0)>OFFLINE_MAX_BYTES)){
+      const oldest=idx.shift()
+      await transact('files','delete','cache:'+oldest.key).catch(()=>{})
+    }
+    await transact('files','put','cache:'+target,blob)
+    await transact('records','put',OFFLINE_INDEX_KEY,idx)
+  }catch{ /* Storage quota full — degrade gracefully */ }
+}
+
+async function clearOfflineBooks(){
+  try{
+    const idx=await transact('records','get',OFFLINE_INDEX_KEY)
+    if(Array.isArray(idx)){
+      for(const x of idx)await transact('files','delete','cache:'+x.key).catch(()=>{})
+    }
+    await transact('records','delete',OFFLINE_INDEX_KEY).catch(()=>{})
+  }catch{}
+}
+
 export const quality={lite:false}
 export async function setLite(value){
   await transact('records','put','lite',value)
   quality.lite=value
   recent.clear()
 }
-window.addEventListener('connection-change',()=>{if(!connection.active)recent.clear()})
+window.addEventListener('connection-change',()=>{
+  if(!connection.active){
+    recent.clear()
+    clearOfflineBooks()
+  }
+})
 export async function getBlob(id,key=false) {
   if(!/^[a-f0-9]{64}$/.test(id))throw Error('شناسهٔ فایل نامعتبر است')
   if(!key && state.added[id]){
@@ -119,11 +159,17 @@ export async function getBlob(id,key=false) {
       recent.set(target,blob)
       return blob
     }
+    const cached=await readOfflineBook(target)
+    if(cached){
+      recent.set(target,cached)
+      return cached
+    }
     const blob=await privateFile(target)
     if(!key&&!quality.lite&&(await sha(blob))!==id)throw Error('محتوای فایل با نسخهٔ اصلی تطابق ندارد.')
     while(recent.size&&[...recent.values()].reduce((sum,f)=>sum+f.size,0)+blob.size>100*1024**2)
       recent.delete(recent.keys().next().value)
     recent.set(target,blob)
+    storeOfflineBook(target,blob)
     return blob
   }
   if(pages)throw Error('برای مطالعه ابتدا وارد حساب کاربری شو.')

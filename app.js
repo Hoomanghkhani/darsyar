@@ -15,6 +15,39 @@ const tabs=[
   ['flashcards','layers-3','فلش‌کارت']
 ]
 let cleanup,routeId=0,previous='home',libQuery='',libSubcat='',libTab='subjects',limit=36
+let installPrompt=null,installDismissed=false
+try{installDismissed=localStorage.getItem('darsyar-install-dismissed')==='1'}catch{}
+
+const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true
+const isIos=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)&&!window.MSStream
+
+async function triggerInstall(){
+  if(installPrompt){
+    installPrompt.prompt()
+    const res=await installPrompt.userChoice.catch(()=>({outcome:'dismissed'}))
+    installPrompt=null
+    if(res?.outcome==='accepted'){
+      toast('درس‌یار روی گوشی نصب شد! از صفحهٔ اصلی گوشی بازش کن 📱')
+    }
+    render()
+    return
+  }
+  modal('نصب نسخهٔ گوشی درس‌یار',isIos()?`
+    <p>در سافاری آیفون (iOS) در ۲ مرحله نصب می‌شود:</p>
+    <ol class="install-steps">
+      <li>دکمهٔ <b>Share</b> (مربع با فلش رو به بالا) را در پایین مرورگر بزن.</li>
+      <li>گزینهٔ <b>Add to Home Screen</b> (افزودن به صفحه اصلی) را انتخاب کن و <b>Add</b> بزن.</li>
+    </ol>
+    <p class="hint">پس از نصب، بدون نوار مرورگر و حتی آفلاین توی مترو باز می‌شود!</p>
+  `:`
+    <p>در مرورگر گوشی (Chrome / Samsung / Edge) در ۲ مرحله نصب می‌شود:</p>
+    <ol class="install-steps">
+      <li>منوی سه نقطهٔ بالای مرورگر (<b dir="ltr">⋮</b>) را باز کن.</li>
+      <li>گزینهٔ <b>Install app</b> یا <b>Add to Home screen</b> را بزن.</li>
+    </ol>
+    <p class="hint">پس از نصب، مثل یک اپلیکیشن مستقل و با قابلیت مرور آفلاین در مترو کار می‌کند!</p>
+  `)
+}
 
 // Natural Persian/English numeric sorting so فصل ۰۱ < فصل ۰۲ < فصل ۱۰
 const naturalCompare=(a,b)=>latin(a).localeCompare(latin(b),'fa',{numeric:true,sensitivity:'base'})
@@ -377,8 +410,30 @@ function home(){
           <span>${fa(fc.mastered)} مسلط‌شده</span>
         </div>
       </section>
-    </div>`
+    </div>
+
+    ${!isStandalone()&&!installDismissed?`
+      <section class="pwa-banner panel" id="pwaBanner">
+        <div class="pwa-banner-copy">
+          <div class="tele-ic teal">${icon('smartphone',20)}</div>
+          <div>
+            <h3>نصب نسخهٔ گوشی (PWA)</h3>
+            <p>بدون نیاز به فروشگاه اپ! با آیکون مستقل، تمام‌صفحه و پشتیبانی آفلاین برای مطالعه و فلش‌کارت در مترو.</p>
+          </div>
+        </div>
+        <div class="pwa-banner-actions">
+          <button type="button" class="btn" id="btnInstallApp">${icon('download',16)} نصب روی گوشی</button>
+          <button type="button" class="iconbtn" id="btnDismissInstall" title="بستن" aria-label="بستن">${icon('x',16)}</button>
+        </div>
+      </section>
+    `:''}`
   if($('#upload'))$('#upload').onclick=upload
+  if($('#btnInstallApp'))$('#btnInstallApp').onclick=triggerInstall
+  if($('#btnDismissInstall'))$('#btnDismissInstall').onclick=()=>{
+    installDismissed=true
+    try{localStorage.setItem('darsyar-install-dismissed','1')}catch{}
+    $('#pwaBanner')?.remove()
+  }
 }
 
 function subnav(route){
@@ -643,12 +698,15 @@ function accountPanel(){
       <label class="inline" style="margin-bottom:14px"><input id="lite" type="checkbox" ${quality.lite?'checked':''}> نسخهٔ سبک PDF (برای اینترنت کند)</label>
       <div class="actions">
         <button id="nowSync" class="btn">${icon('refresh-cw',16)} همگام‌سازی الان</button>
+        ${!isStandalone()?`<button id="accInstall" class="btn light">${icon('smartphone',16)} نصب روی گوشی</button>`:''}
         <button id="logoutBtn" class="btn outline">${icon('log-out',16)} خروج از حساب</button>
       </div>`:`
       <p class="hint">در حالت محلی هستی. داده‌ها در همین مرورگر ذخیره می‌شوند.</p>
+      ${!isStandalone()?`<div class="actions"><button id="accInstall" class="btn">${icon('smartphone',16)} نصب روی گوشی</button></div>`:''}
     `}
   `)
   statusLabel()
+  if($('#accInstall',d))$('#accInstall',d).onclick=()=>{d.close();triggerInstall()}
   if(connection.active){
     $('#lite',d).onchange=e=>setLite(e.target.checked)
     $('#nowSync',d).onclick=async()=>{await sync();statusLabel();toast('همگام‌سازی انجام شد.')}
@@ -757,6 +815,19 @@ async function render(){
 }
 
 try {
+  if('serviceWorker' in navigator&&location.protocol!=='file:'){
+    navigator.serviceWorker.register('./sw.js').catch(()=>{})
+  }
+  window.addEventListener('beforeinstallprompt',e=>{
+    e.preventDefault()
+    installPrompt=e
+    if(['','#home'].includes(location.hash)&&!$('#dialog').open)render()
+  })
+  window.addEventListener('appinstalled',()=>{
+    installPrompt=null
+    toast('درس‌یار روی گوشی نصب شد 🎉')
+    if(['','#home'].includes(location.hash))render()
+  })
   await init()
   window.addEventListener('connection-change',statusLabel)
   window.addEventListener('access-needed',()=>{if(pages&&!connection.active)render();else accountPanel()})
